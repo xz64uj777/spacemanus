@@ -24,6 +24,14 @@ export const DEFAULT_CONFIG = {
     oxygenSeconds: 150,
     repairRadius: 4.5,
   },
+  hazard: {
+    /** Hull pools are percentages; a debris strike takes a fixed chunk. */
+    hull: 100,
+    damage: 30,
+    /** Bounding sphere of the shuttle used for debris strikes. */
+    shipRadius: 2.6,
+    invulnerable: 1.2,
+  },
   run: {
     seconds: 150,
     lives: 3,
