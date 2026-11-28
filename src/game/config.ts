@@ -9,11 +9,12 @@ export const DEFAULT_CONFIG = {
     verticalAcceleration: 4.8,
     maxSpeed: 52,
     boostMultiplier: 1.65,
-    braking: 2.6,
+    braking: 18,
     angularDamping: 1.8,
     rollSpeed: 1.2,
     dockRadius: 10,
     dockMaxSpeed: 7,
+    dockMaxAngle: 0.4,
   },
   eva: {
     acceleration: 4.2,
