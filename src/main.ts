@@ -131,6 +131,10 @@ async function boot(): Promise<void> {
           input.unlockPointer()
           ui.showDebrief(id)
         },
+        missionFailed: id => {
+          input.unlockPointer()
+          ui.showFailure(id)
+        },
       }, models)
       game.reducedMotion = save.data.reducedMotion
       loop = new GameLoop({
