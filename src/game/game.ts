@@ -15,7 +15,7 @@ export type GameHooks = {
   missionComplete(id: MissionId): void
 }
 type HudData = {
-  mission: MissionId; stage: MissionStage; speed: number; distanceKm: number; objectiveKey: string
+  mission: MissionId; stage: MissionStage; speed: number; distanceKm: number; objectiveKey: string; actionKey: string
   canDock: boolean; dockDistance: number; oxygen: number; tether: number; tetherLimit: number
   serviceDistance: number; canService: boolean; statusKey: string
 }
@@ -27,6 +27,8 @@ const tempForward = new THREE.Vector3()
 const RETRO_THRESHOLD = 0.15
 const tempRight = new THREE.Vector3()
 const tempAccel = new THREE.Vector3()
+const tempToTarget = new THREE.Vector3()
+const tempShipForward = new THREE.Vector3()
 
 /** Three-dimensional inertial flight model with RCS translation, retro-thrust, docking and EVA. */
 export class Game {
@@ -169,7 +171,7 @@ export class Game {
     this.moonGroup.visible = id === 'lunar'
     this.moonGroup.position.copy(this.targetPosition).add(new THREE.Vector3(0, -31, -9))
     this.backgroundOrbit.position.copy(this.moonGroup.position)
-    this.servicePosition.copy(this.targetPosition).add(new THREE.Vector3(8, 3, 0))
+    this.servicePosition.copy(this.targetPosition).add(new THREE.Vector3(...MISSION_DEFINITIONS[id].serviceOffset))
     this.evaRoot.position.copy(this.servicePosition)
     this.camera.position.set(0, 5, 17)
     this.camera.lookAt(0, 0, -5)
@@ -244,16 +246,19 @@ export class Game {
   hud(): HudData {
     const def = MISSION_DEFINITIONS[this.missionId]
     const dockDistance = this.shipRoot.position.distanceTo(this.targetPosition)
-    const dock = dockingReadiness(dockDistance, this.velocity.length(), CONFIG.flight.dockRadius, CONFIG.flight.dockMaxSpeed)
+    const speed = this.velocity.length()
+    const dock = dockingReadiness(dockDistance, speed, this.dockAlignment(), CONFIG.flight.dockRadius, CONFIG.flight.dockMaxSpeed, CONFIG.flight.dockMaxAngle)
     const serviceDistance = this.avatarRoot.position.distanceTo(this.servicePosition)
     const objectiveKey = this.stage === 'eva' ? def.objectiveKeys.repair! : this.stage === 'docked' ? def.objectiveKeys.eva ?? def.objectiveKeys.dock : def.objectiveKeys.approach
+    const actionKey = this.stage === 'eva' ? def.repairActionKey : this.stage === 'docked' ? 'action.beginEva' : 'action.dock'
     const statusKey = this.stage === 'eva'
       ? (this.avatarRoot.position.distanceTo(this.tetherAnchor) > CONFIG.eva.tetherLength * 0.82 ? 'status.tether' : 'status.eva')
-      : this.input.held('brake') || this.input.move.y < -RETRO_THRESHOLD ? 'status.retro'
-        : this.input.held('sprint') ? 'status.boost' : 'status.nominal'
+      : this.stage === 'approach' && dock.inRange && dock.safeSpeed && !dock.aligned ? 'status.align'
+        : this.input.held('brake') || this.input.move.y < -RETRO_THRESHOLD ? 'status.retro'
+          : this.input.held('sprint') ? 'status.boost' : 'status.nominal'
     return {
-      mission: this.missionId, stage: this.stage, speed: this.stage === 'eva' ? this.evaVelocity.length() : this.velocity.length(),
-      distanceKm: scaledMissionRange(dockDistance, def.worldDistance, def.reportedRangeKm), objectiveKey,
+      mission: this.missionId, stage: this.stage, speed: this.stage === 'eva' ? this.evaVelocity.length() : speed,
+      distanceKm: scaledMissionRange(dockDistance, def.worldDistance, def.reportedRangeKm), objectiveKey, actionKey,
       canDock: dock.ready, dockDistance, oxygen: Math.max(0, this.oxygen / CONFIG.eva.oxygenSeconds * 100),
       tether: this.avatarRoot.position.distanceTo(this.tetherAnchor), tetherLimit: CONFIG.eva.tetherLength,
       serviceDistance, canService: canServiceRelay(serviceDistance, CONFIG.eva.repairRadius), statusKey,
@@ -311,17 +316,28 @@ export class Game {
 
     if (interact) {
       const distance = this.shipRoot.position.distanceTo(this.targetPosition)
-      const readiness = dockingReadiness(distance, this.velocity.length(), CONFIG.flight.dockRadius, CONFIG.flight.dockMaxSpeed)
+      const readiness = dockingReadiness(distance, this.velocity.length(), this.dockAlignment(), CONFIG.flight.dockRadius, CONFIG.flight.dockMaxSpeed, CONFIG.flight.dockMaxAngle)
       if (this.stage === 'docked') {
         if (MISSION_DEFINITIONS[this.missionId].requiresEva) this.beginEVA()
       } else if (readiness.ready) {
         this.dock()
-      } else if (distance <= CONFIG.flight.dockRadius && !readiness.safeSpeed) {
+      } else if (!readiness.inRange) {
+        this.hooks.message('message.outOfRange')
+      } else if (!readiness.safeSpeed) {
         this.hooks.message('message.tooFast')
       } else {
-        this.hooks.message('message.outOfRange')
+        this.hooks.message('message.dockAlignment')
       }
     }
+  }
+
+  /** Cosine of the angle between the ship's nose and the docking collar; 1 when nose-on. */
+  private dockAlignment(): number {
+    const toTarget = tempToTarget.copy(this.targetPosition).sub(this.shipRoot.position)
+    const distance = toTarget.length()
+    if (distance < 1e-3) return 1
+    const forward = tempShipForward.copy(FORWARD).applyQuaternion(this.shipRoot.quaternion)
+    return forward.dot(toTarget.divideScalar(distance))
   }
 
   private dock(): void {
@@ -331,14 +347,14 @@ export class Game {
     this.shipRoot.lookAt(this.targetPosition)
     this.audio.play('pickup')
     if (!MISSION_DEFINITIONS[this.missionId].requiresEva) this.completeMission()
-    else this.hooks.message('message.docked')
+    else this.hooks.message(MISSION_DEFINITIONS[this.missionId].dockedMessageKey)
   }
 
   private beginEVA(): void {
     this.stage = 'eva'
     this.oxygen = CONFIG.eva.oxygenSeconds
     this.tetherAnchor.copy(this.shipRoot.position)
-    this.evaRoot.position.copy(this.targetPosition).add(new THREE.Vector3(8, 3, 0))
+    this.evaRoot.position.copy(this.servicePosition)
     this.avatarRoot.position.copy(this.shipRoot.position).add(new THREE.Vector3(0, 2, -1))
     this.avatarRoot.visible = true
     this.tetherLine.visible = true
@@ -380,7 +396,7 @@ export class Game {
       if (canServiceRelay(serviceDistance, CONFIG.eva.repairRadius)) {
         this.completeMission()
       } else {
-        this.hooks.message('message.panelRange')
+        this.hooks.message(MISSION_DEFINITIONS[this.missionId].repairMessageKey)
       }
     }
   }

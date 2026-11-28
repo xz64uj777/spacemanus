@@ -11,6 +11,7 @@ export type HudSnapshot = {
   speed: number
   distanceKm: number
   objectiveKey: string
+  actionKey: string
   canDock: boolean
   dockDistance: number
   oxygen: number
@@ -147,8 +148,7 @@ export class OrbitalUi {
     this.q<HTMLElement>('.tether-value').textContent = `${data.tether.toFixed(1)} / ${data.tetherLimit} m`
     this.root.classList.toggle('is-eva', eva)
     const action = this.q<HTMLButtonElement>('.context-action')
-    const actionKey = eva ? 'action.repair' : data.stage === 'docked' ? 'action.beginEva' : 'action.dock'
-    action.querySelector('span')!.textContent = this.i18n.t(actionKey)
+    action.querySelector('span')!.textContent = this.i18n.t(data.actionKey)
     const actionReady = eva ? data.canService : data.stage === 'docked' || data.canDock
     action.disabled = !actionReady
     action.classList.toggle('is-available', actionReady)
@@ -363,14 +363,14 @@ export class OrbitalUi {
       </article>
       <article class="mission-card mission-card-far" data-mission="lunar">
         <div class="mission-numeral">02</div><div class="mission-info"><div class="mission-tags"><span>LUNAR TRANSFER</span><span class="mission-badge"></span></div>
-          <h2 data-i18n="mission.lunar.title">South Pole Outpost</h2><p data-i18n="mission.lunar.subtitle">384,400 KM · RENDEZVOUS</p><p class="mission-brief" data-i18n="mission.lunar.briefing">Carry a science package through a long transfer and dock with the polar habitat.</p>
+          <h2 data-i18n="mission.lunar.title">South Pole Outpost</h2><p data-i18n="mission.lunar.subtitle">384,400 KM · EVA SERVICE</p><p class="mission-brief" data-i18n="mission.lunar.briefing">Carry a science package through a long transfer, dock at the polar habitat, then install it on the exterior locker.</p>
           <button class="launch-button" data-action="launch" data-mission="lunar"><span data-i18n="action.launch">LAUNCH MISSION</span><b>↗</b></button></div>
       </article>
       <div class="dossier-foot"><span>FLIGHT DIRECTOR: YOU</span><span>CREWED / SINGLE PILOT</span></div>
     </div>
   </div>
   <footer class="control-footer"><span>ORBITAL: FLIGHT &amp; EVA <i>—</i> INDEPENDENT CREW PROGRAM</span><span>LOCAL FLIGHT RECORDER ACTIVE</span></footer>
-  <aside class="help-overlay" role="dialog" aria-modal="true" aria-labelledby="help-heading" aria-hidden="true"><div class="help-card"><button class="close-help" data-action="help" data-i18n-label="action.closeHelp">×</button><p class="eyebrow">PILOT REFERENCE</p><h2 id="help-heading">Flight controls</h2><div class="help-grid"><span>Thrust / reverse</span><span><kbd>W</kbd> / <kbd>S</kbd></span><span>RCS strafe</span><span><kbd>A</kbd> / <kbd>D</kbd></span><span>Mouse attitude</span><span>Click canvas to look</span><span>Rise / descend</span><span><kbd>Space</kbd> / <kbd>C</kbd></span><span>Roll</span><span><kbd>Q</kbd> / <kbd>Z</kbd></span><span>Boost / brake</span><span><kbd>Shift</kbd> / <kbd>Ctrl</kbd></span><span>Dock / EVA / repair</span><span><kbd>E</kbd></span><span>Pause</span><span><kbd>Esc</kbd></span></div><p class="help-touch" data-i18n="help.touch">To start: tap LAUNCH MISSION on Relay Seven. LEFT STICK: thrust and RCS strafe. DRAG RIGHT SIDE: steer. RISE / FALL: vertical movement. BOOST / BRAKE: speed. Tap the action prompt to dock, start the spacewalk or repair. Tap pause to hold.</p><p class="help-pad" data-i18n="help.gamepad"></p><p class="help-note">Bring relative speed below 7 m/s before docking. On EVA, keep inside your tether and reach the beacon before oxygen runs low.</p></div></aside>
+  <aside class="help-overlay" role="dialog" aria-modal="true" aria-labelledby="help-heading" aria-hidden="true"><div class="help-card"><button class="close-help" data-action="help" data-i18n-label="action.closeHelp">×</button><p class="eyebrow">PILOT REFERENCE</p><h2 id="help-heading">Flight controls</h2><div class="help-grid"><span>Thrust / reverse</span><span><kbd>W</kbd> / <kbd>S</kbd></span><span>RCS strafe</span><span><kbd>A</kbd> / <kbd>D</kbd></span><span>Mouse attitude</span><span>Click canvas to look</span><span>Rise / descend</span><span><kbd>Space</kbd> / <kbd>C</kbd></span><span>Roll</span><span><kbd>Q</kbd> / <kbd>Z</kbd></span><span>Boost / brake</span><span><kbd>Shift</kbd> / <kbd>Ctrl</kbd></span><span>Dock / EVA / repair</span><span><kbd>E</kbd></span><span>Pause</span><span><kbd>Esc</kbd></span></div><p class="help-touch" data-i18n="help.touch">To start: tap LAUNCH MISSION on Relay Seven. LEFT STICK: thrust and RCS strafe. DRAG RIGHT SIDE: steer. RISE / FALL: vertical movement. BOOST / BRAKE: speed. Tap the action prompt to dock, start the spacewalk or repair. Tap pause to hold.</p><p class="help-pad" data-i18n="help.gamepad"></p><p class="help-note">Bring relative speed below 7 m/s and point the nose at the docking collar before docking. On EVA, keep inside your tether and reach the beacon before oxygen runs low.</p></div></aside>
   <aside class="settings-overlay" aria-hidden="true"><div class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-heading"><button class="settings-close" data-action="settings-close" data-settings-nav data-i18n-label="settings.close">×</button><p class="eyebrow" data-i18n="settings.display">DISPLAY &amp; CONTROLS</p><h2 id="settings-heading" data-i18n="settings.title">Settings</h2>
     <label class="setting-row"><span data-i18n="settings.music">Music volume</span><input data-setting="musicVolume" data-settings-nav type="range" min="0" max="1" step="0.05"><output data-for="musicVolume"></output></label>
     <label class="setting-row"><span data-i18n="settings.sfx">Effects volume</span><input data-setting="sfxVolume" data-settings-nav type="range" min="0" max="1" step="0.05"><output data-for="sfxVolume"></output></label>

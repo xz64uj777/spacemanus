@@ -39,13 +39,27 @@ describe('Orbital campaign and encounter rules', () => {
     expect(scaledMissionRange(Number.NaN, 0, 384_400)).toBe(384_400)
   })
 
-  it('requires both a safe relative speed and capture-range distance for docking', () => {
-    expect(dockingReadiness(10, 7)).toEqual({ inRange: true, safeSpeed: true, ready: true })
-    expect(dockingReadiness(10.01, 1)).toEqual({ inRange: false, safeSpeed: true, ready: false })
-    expect(dockingReadiness(2, 7.01)).toEqual({ inRange: true, safeSpeed: false, ready: false })
-    expect(dockingReadiness(-1, 0)).toEqual({ inRange: true, safeSpeed: true, ready: true })
-    expect(dockingReadiness(Number.NaN, 0).ready).toBe(false)
-    expect(dockingReadiness(0, Number.POSITIVE_INFINITY).ready).toBe(false)
+  it('requires range, a safe closing speed and a nose-on attitude for docking', () => {
+    expect(dockingReadiness(10, 7, 1)).toEqual({ inRange: true, safeSpeed: true, aligned: true, ready: true })
+    expect(dockingReadiness(10.01, 1, 1)).toEqual({ inRange: false, safeSpeed: true, aligned: true, ready: false })
+    expect(dockingReadiness(2, 7.01, 1)).toEqual({ inRange: true, safeSpeed: false, aligned: true, ready: false })
+    expect(dockingReadiness(2, 1, Math.cos(0.5))).toEqual({ inRange: true, safeSpeed: true, aligned: false, ready: false })
+    expect(dockingReadiness(2, 1, Math.cos(0.3)).ready).toBe(true)
+    expect(dockingReadiness(0, 0, 1).ready).toBe(true)
+    expect(dockingReadiness(Number.NaN, 0, 1).ready).toBe(false)
+    expect(dockingReadiness(0, Number.POSITIVE_INFINITY, 1).ready).toBe(false)
+    expect(dockingReadiness(0, 0, Number.NaN).ready).toBe(false)
+  })
+
+  it('gives the lunar outpost its own spacewalk instead of ending at the dock', () => {
+    const relay = MISSION_DEFINITIONS.relay
+    const lunar = MISSION_DEFINITIONS.lunar
+    expect(lunar.requiresEva).toBe(true)
+    expect(lunar.objectiveKeys.eva).toBeTruthy()
+    expect(lunar.objectiveKeys.repair).toBeTruthy()
+    expect(lunar.objectiveKeys.repair).not.toBe(relay.objectiveKeys.repair)
+    expect(lunar.repairActionKey).not.toBe(relay.repairActionKey)
+    expect(lunar.serviceOffset).not.toEqual(relay.serviceOffset)
   })
 
   it('requires the EVA astronaut to be within the reachable repair envelope', () => {

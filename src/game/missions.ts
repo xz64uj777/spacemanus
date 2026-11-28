@@ -12,6 +12,11 @@ export type MissionDefinition = {
   worldDistance: number
   reportedRangeKm: number
   requiresEva: boolean
+  /** Target-relative offset of the EVA service beacon. */
+  serviceOffset: readonly [number, number, number]
+  repairActionKey: string
+  repairMessageKey: string
+  dockedMessageKey: string
 }
 
 export const MISSION_DEFINITIONS: Record<MissionId, MissionDefinition> = {
@@ -30,17 +35,30 @@ export const MISSION_DEFINITIONS: Record<MissionId, MissionDefinition> = {
     worldDistance: 78.5,
     reportedRangeKm: 240,
     requiresEva: true,
+    serviceOffset: [8, 3, 0],
+    repairActionKey: 'action.repair',
+    repairMessageKey: 'message.panelRange',
+    dockedMessageKey: 'message.docked',
   },
   lunar: {
     titleKey: 'mission.lunar.title',
     subtitleKey: 'mission.lunar.subtitle',
     briefingKey: 'mission.lunar.briefing',
     destinationKey: 'mission.lunar.destination',
-    objectiveKeys: { approach: 'objective.lunar.approach', dock: 'objective.lunar.dock' },
+    objectiveKeys: {
+      approach: 'objective.lunar.approach',
+      dock: 'objective.lunar.dock',
+      eva: 'objective.lunar.eva',
+      repair: 'objective.lunar.repair',
+    },
     worldTarget: [12, 14, -205],
     worldDistance: Math.hypot(12, 14, 205),
     reportedRangeKm: 384_400,
-    requiresEva: false,
+    requiresEva: true,
+    serviceOffset: [-6.5, 3.5, -3],
+    repairActionKey: 'action.repairLunar',
+    repairMessageKey: 'message.packageRange',
+    dockedMessageKey: 'message.lunarDocked',
   },
 }
 
@@ -70,10 +88,22 @@ export function isMissionUnlocked(progress: CampaignProgress, id: MissionId): bo
   return id === 'relay' || progress.relayComplete
 }
 
-export function dockingReadiness(distance: number, speed: number, radius = 10, maxSpeed = 7): { inRange: boolean; safeSpeed: boolean; ready: boolean } {
+/**
+ * Capture needs range, a safe closing speed and a nose-on attitude.
+ * `alignment` is the cosine of the angle between the ship's nose and the collar.
+ */
+export function dockingReadiness(
+  distance: number,
+  speed: number,
+  alignment: number,
+  radius = 10,
+  maxSpeed = 7,
+  maxAngle = 0.4,
+): { inRange: boolean; safeSpeed: boolean; aligned: boolean; ready: boolean } {
   const inRange = Number.isFinite(distance) && distance <= radius
   const safeSpeed = Number.isFinite(speed) && speed <= maxSpeed
-  return { inRange, safeSpeed, ready: inRange && safeSpeed }
+  const aligned = Number.isFinite(alignment) && alignment >= Math.cos(maxAngle)
+  return { inRange, safeSpeed, aligned, ready: inRange && safeSpeed && aligned }
 }
 
 export function scaledMissionRange(distance: number, worldDistance: number, reportedRangeKm: number): number {
