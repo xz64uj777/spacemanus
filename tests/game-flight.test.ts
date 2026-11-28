@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import type { Audio } from '../src/engine/audio'
 import type { Input } from '../src/engine/input'
 import type { Renderer } from '../src/engine/renderer'
+import { CONFIG } from '../src/game/config'
 import { Game } from '../src/game/game'
 import type { MissionId } from '../src/game/missions'
 
@@ -118,7 +119,7 @@ describe('Orbital mission simulation', () => {
     expect(audio.play).toHaveBeenCalledWith('win')
   })
 
-  it('keeps the lunar target materially farther away and completes it by docking without EVA', () => {
+  it('keeps the lunar target materially farther away and runs its own spacewalk before completion', () => {
     const { game, input, completed } = buildGame()
     game.start('lunar')
     const lunarDistance = game.targetPosition.length()
@@ -128,8 +129,55 @@ describe('Orbital mission simulation', () => {
     game.shipRoot.position.copy(game.targetPosition).add(new THREE.Vector3(0, 0, 8))
     input.consume.mockReturnValueOnce(true)
     game.step(1 / 60)
+    expect(game.stage).toBe('docked')
+    expect(completed).toEqual([])
+    expect(game.avatarRoot.visible).toBe(false)
+    expect(game.hud().objectiveKey).toBe('objective.lunar.eva')
+
+    input.consume.mockReturnValueOnce(true)
+    game.step(1 / 60)
+    expect(game.stage).toBe('eva')
+    expect(game.avatarRoot.visible).toBe(true)
+    expect(game.hud().objectiveKey).toBe('objective.lunar.repair')
+    expect(game.hud().actionKey).toBe('action.repairLunar')
+
+    game.avatarRoot.position.copy(game.servicePosition)
+    input.consume.mockReturnValueOnce(true)
+    game.step(1 / 60)
     expect(completed).toEqual(['lunar'])
     expect(game.stage).toBe('complete')
-    expect(game.avatarRoot.visible).toBe(false)
+  })
+
+  it('refuses a slow docking attempt when the nose is not pointed at the collar', () => {
+    const { game, input, message } = buildGame()
+    game.start('relay')
+    game.shipRoot.position.copy(game.targetPosition).add(new THREE.Vector3(0, 0, 8))
+    game.velocity.set(0, 0, 0)
+    game.shipRoot.rotation.set(0, Math.PI, 0)
+    input.consume.mockReturnValueOnce(true)
+    game.step(1 / 60)
+    expect(game.stage).toBe('approach')
+    expect(message).toHaveBeenLastCalledWith('message.dockAlignment')
+    expect(game.hud().statusKey).toBe('status.align')
+
+    game.shipRoot.rotation.set(0, 0, 0)
+    input.consume.mockReturnValueOnce(true)
+    game.step(1 / 60)
+    expect(game.stage).toBe('docked')
+  })
+
+  it('brings a full-speed cruise to a stop well inside a lunar approach', () => {
+    const { game, heldActions } = buildGame()
+    game.start('lunar')
+    game.velocity.set(0, 0, -CONFIG.flight.maxSpeed)
+    heldActions.add('brake')
+    let seconds = 0
+    while (game.velocity.length() > 0.01 && seconds < 10) {
+      game.step(1 / 60)
+      seconds += 1 / 60
+    }
+    expect(game.velocity.length()).toBeLessThan(0.5)
+    expect(seconds).toBeLessThan(4)
+    expect(-game.shipRoot.position.z).toBeLessThan(90)
   })
 })
