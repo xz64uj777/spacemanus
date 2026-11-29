@@ -78,6 +78,8 @@ export class TouchControls {
   private last = { x: 0, y: 0 }
   private readonly latches = new TouchLatches()
   private readonly latched = new Map<Action, HTMLElement>()
+  /** Fingertips held down on a thrust button, so a release outside the button can still end it. */
+  private readonly pressed = new Set<number>()
   private readonly stick: HTMLElement
   private readonly knob: HTMLElement
 
@@ -138,8 +140,14 @@ export class TouchControls {
       }
       if (e.pointerId === this.lookId) this.lookId = null
     }
-    window.addEventListener('pointerup', end)
-    window.addEventListener('pointercancel', end)
+    window.addEventListener('pointerup', e => {
+      end(e)
+      if (this.pressed.delete(e.pointerId)) this.releaseAll()
+    })
+    window.addEventListener('pointercancel', e => {
+      end(e)
+      if (this.pressed.delete(e.pointerId)) this.releaseAll()
+    })
 
     for (const btn of layer.querySelectorAll<HTMLElement>('[data-touch]')) {
       const action = btn.dataset.touch as Action
@@ -148,11 +156,18 @@ export class TouchControls {
         btn.setAttribute('aria-pressed', 'false')
         btn.addEventListener('pointerdown', e => {
           e.preventDefault()
+          // Capture the finger, so a thumb that slides off the round button still reports its lift here.
+          btn.setPointerCapture(e.pointerId)
+          this.pressed.add(e.pointerId)
           this.toggleLatch(action)
         })
         // A tap is one press and release: lifting the thumb ends the thrust, exactly as it does.
-        btn.addEventListener('pointerup', () => this.releaseLatch(action))
-        btn.addEventListener('pointercancel', () => this.releaseLatch(action))
+        const lift = (e: PointerEvent) => {
+          this.pressed.delete(e.pointerId)
+          this.releaseLatch(action)
+        }
+        btn.addEventListener('pointerup', lift)
+        btn.addEventListener('pointercancel', lift)
         continue
       }
       // Non-latching buttons stay held for as long as the thumb is down.
