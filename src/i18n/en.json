@@ -132,7 +132,7 @@
   "help.boostBrake": "Boost / brake",
   "help.interact": "Dock / EVA / repair",
   "help.pause": "Pause",
-  "help.touch": "To start: tap LAUNCH MISSION on Relay Seven. LEFT STICK: thrust and RCS strafe. DRAG RIGHT SIDE: steer. RISE / FALL: tap to hold vertical thrust, tap again to stop. BOOST / BRAKE: tap to latch on, tap again to release. Tap the action prompt to dock, start the spacewalk or repair. Tap pause to hold.",
+  "help.touch": "To start: tap LAUNCH MISSION on Relay Seven. LEFT STICK: thrust and RCS strafe. DRAG RIGHT SIDE: steer. RISE / FALL: tap to rise or descend and lift to stop. BOOST / BRAKE: tap to speed up or slow down, lift to stop. Tap the action prompt to dock, start the spacewalk or repair. Tap pause to hold.",
   "help.gamepad": "Gamepad: left stick translate · right stick attitude · A rise · B fall · Y interact · LT brake · LB boost · Start pause",
   "help.note": "Bring relative speed below 7 m/s and point the nose at the docking collar before docking. On EVA, stay inside your tether and reach the beacon before oxygen runs low. In the debris belt, every hull hit sticks until you dock.",
   "flight.header": "ORBITAL / FLIGHT OPERATIONS",
