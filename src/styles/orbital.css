@@ -76,6 +76,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--cyan); outline-
 .mission-card-far .mission-numeral { color: rgba(232,182,107,.62); }
 .mission-tags { display: flex; justify-content: space-between; gap: 12px; color: var(--cyan); font-size: 8px; letter-spacing: .17em; }
 .mission-card-far .mission-tags { color: var(--amber); }
+.mission-card-debris { padding-top: 17px; padding-bottom: 17px; }
+.mission-card-debris .mission-numeral { color: rgba(226,112,95,.74); }
+.mission-card-debris .mission-tags { color: #e28b7c; }
 .mission-badge { text-align: right; font-weight: 700; }
 .mission-card h2 { margin: 9px 0 3px; font-size: clamp(20px, 2vw, 26px); font-weight: 500; letter-spacing: -.025em; }
 .mission-card > .mission-info > p:not(.mission-brief) { margin: 0; color: #a2b3bd; font-size: 9px; letter-spacing: .16em; }
@@ -139,6 +142,11 @@ body.has-touch .help-touch { display: block; }
 .eva-data .data-row:first-child b { color: var(--cyan); }
 .meter { height: 3px; margin-top: 7px; background: rgba(190,211,217,.16); }
 .meter i { display: block; height: 100%; width: 100%; background: var(--cyan); transition: width .25s; }
+.hull-data { margin-top: 19px; }
+.hull-data .data-row b { color: var(--amber); }
+.hull-data.is-critical .data-row b { color: #f09a8c; }
+.hull-meter i { background: var(--amber); }
+.hull-data.is-critical .hull-meter i { background: #e2705f; }
 .tether-meter i { background: var(--amber); }
 .tether-row { margin-top: 16px; }
 .service-range { color: var(--amber) !important; }
@@ -214,6 +222,7 @@ body.has-touch .context-action b { display: none; }
 .debrief-card::before { background: linear-gradient(90deg, var(--amber), transparent 85%); }
 .debrief-eyebrow { color: var(--amber) !important; }
 .debrief-stamp { display: grid; place-items: center; width: 36px; height: 36px; margin-top: 22px; border: 1px solid rgba(123,226,181,.6); border-radius: 50%; color: #8ae0ae; font-size: 18px; }
+.debrief-stamp.is-failed { border-color: rgba(226,112,95,.6); color: #f09a8c; }
 .debrief-card h2 { margin: 12px 0; }
 .debrief-complete { margin: 19px 0; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--amber); font-size: 9px; letter-spacing: .15em; }
 @media (max-width: 980px) {

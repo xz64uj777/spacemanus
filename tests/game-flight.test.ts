@@ -33,15 +33,16 @@ function buildGame(models: { ship?: { scene: THREE.Group; animations?: unknown[]
   const renderer = { applyQuality: vi.fn(), render: vi.fn() }
   const audio = { play: vi.fn() }
   const completed: MissionId[] = []
+  const failed: MissionId[] = []
   const message = vi.fn()
   const game = new Game(
     renderer as unknown as Renderer,
     input as unknown as Input,
     audio as unknown as Audio,
-    { message, missionComplete: (id: MissionId) => completed.push(id) },
+    { message, missionComplete: (id: MissionId) => completed.push(id), missionFailed: (id: MissionId) => failed.push(id) },
     models as never,
   )
-  return { game, input, heldActions, renderer, audio, completed, message }
+  return { game, input, heldActions, renderer, audio, completed, failed, message }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -179,5 +180,57 @@ describe('Orbital mission simulation', () => {
     expect(game.velocity.length()).toBeLessThan(0.5)
     expect(seconds).toBeLessThan(4)
     expect(-game.shipRoot.position.z).toBeLessThan(90)
+  })
+
+  it('damages the hull in the Kessler belt and ends the run when it is gone', () => {
+    const { game, failed, message, audio } = buildGame()
+    game.start('kessler')
+    expect(game.hull).toBe(CONFIG.hazard.hull)
+    expect(game.debrisRocks.length).toBeGreaterThan(0)
+    expect(game.hud().hazard).toBe(true)
+    expect(game.hud().hull).toBe(CONFIG.hazard.hull)
+
+    game.shipRoot.position.copy(game.debrisRocks[0].position)
+    game.step(1 / 60)
+    expect(game.hull).toBe(CONFIG.hazard.hull - CONFIG.hazard.damage)
+    expect(message).toHaveBeenLastCalledWith('message.debrisHit')
+    expect(audio.play).toHaveBeenCalledWith('hurt')
+    expect(game.invulnerable).toBeGreaterThan(0)
+
+    // The recovery window stops one pass from stripping several hull chunks.
+    game.shipRoot.position.copy(game.debrisRocks[0].position)
+    game.step(1 / 60)
+    expect(game.hull).toBe(CONFIG.hazard.hull - CONFIG.hazard.damage)
+
+    game.hull = CONFIG.hazard.damage - 1
+    game.invulnerable = 0
+    game.shipRoot.position.copy(game.debrisRocks[0].position)
+    game.step(1 / 60)
+    expect(game.hull).toBe(0)
+    expect(game.stage).toBe('failed')
+    expect(game.mode).toBe('ended')
+    expect(failed).toEqual(['kessler'])
+    expect(audio.play).toHaveBeenCalledWith('lose')
+  })
+
+  it('keeps the relay and lunar approaches free of debris and hull damage', () => {
+    const { game } = buildGame()
+    for (const id of ['relay', 'lunar'] as const) {
+      game.start(id)
+      expect(game.debrisRocks).toHaveLength(0)
+      expect(game.hud().hazard).toBe(false)
+      expect(game.hull).toBe(CONFIG.hazard.hull)
+    }
+  })
+
+  it('completes the Kessler Run at the collar without a spacewalk', () => {
+    const { game, input, completed } = buildGame()
+    game.start('kessler')
+    game.shipRoot.position.copy(game.targetPosition).add(new THREE.Vector3(0, 0, 8))
+    input.consume.mockReturnValueOnce(true)
+    game.step(1 / 60)
+    expect(game.stage).toBe('complete')
+    expect(game.mode).toBe('ended')
+    expect(completed).toEqual(['kessler'])
   })
 })

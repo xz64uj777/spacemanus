@@ -4,6 +4,7 @@ import type { Input } from '../engine/input'
 import type { Renderer } from '../engine/renderer'
 import { CONFIG } from './config'
 import { BASE_FLIGHT_FOV, flightVerticalFov } from './flight-camera'
+import { advanceDebris, createDebrisField, hitDebris, type DebrisRock, type DebrisSpec } from './debris'
 import { canServiceRelay, dockingReadiness, MISSION_DEFINITIONS, scaledMissionRange, type MissionId, type MissionStage } from './missions'
 import type { ModelSet } from './model-loading'
 import { createFallbackAstronaut, createFallbackShuttle } from './model-fallbacks'
@@ -13,11 +14,13 @@ export type GameMode = 'title' | 'playing' | 'paused' | 'ended'
 export type GameHooks = {
   message(key: string): void
   missionComplete(id: MissionId): void
+  missionFailed(id: MissionId): void
 }
 type HudData = {
   mission: MissionId; stage: MissionStage; speed: number; distanceKm: number; objectiveKey: string; actionKey: string
   canDock: boolean; dockDistance: number; oxygen: number; tether: number; tetherLimit: number
   serviceDistance: number; canService: boolean; statusKey: string
+  hull: number; hazard: boolean
 }
 
 const UP = new THREE.Vector3(0, 1, 0)
@@ -45,6 +48,9 @@ export class Game {
   missionId: MissionId = 'relay'
   stage: MissionStage = 'approach'
   oxygen = CONFIG.eva.oxygenSeconds
+  hull = CONFIG.hazard.hull
+  invulnerable = 0
+  readonly debrisRocks: DebrisRock[] = []
   reducedMotion = false
   time = 0
   private readonly shipModel = new THREE.Group()
@@ -69,6 +75,10 @@ export class Game {
   private interactRequested = false
   private readonly starField: THREE.Points
   private readonly backgroundOrbit: THREE.LineLoop
+  private readonly debrisRoot = new THREE.Group()
+  private readonly debrisVisuals: THREE.Mesh[] = []
+  private readonly debrisGeometry = new THREE.IcosahedronGeometry(1, 0)
+  private readonly debrisMaterial = new THREE.MeshStandardMaterial({ color: '#6f675c', roughness: 0.95, metalness: 0.08, flatShading: true })
 
   constructor(
     private readonly renderer: Renderer,
@@ -137,6 +147,7 @@ export class Game {
     const beacon = createServiceBeacon()
     this.evaRoot.add(beacon)
     this.scene.add(this.evaRoot)
+    this.scene.add(this.debrisRoot)
     this.tetherGeometry.setFromPoints([new THREE.Vector3(), new THREE.Vector3()])
     this.tetherLine = new THREE.Line(this.tetherGeometry, new THREE.LineDashedMaterial({ color: '#7ce6ff', dashSize: 0.65, gapSize: 0.34, transparent: true, opacity: 0.8 }))
     this.tetherLine.computeLineDistances()
@@ -153,6 +164,9 @@ export class Game {
     this.stage = 'approach'
     this.mode = 'playing'
     this.oxygen = CONFIG.eva.oxygenSeconds
+    this.hull = CONFIG.hazard.hull
+    this.invulnerable = 0
+    this.clearDebris()
     this.velocity.set(0, 0, 0)
     this.evaVelocity.set(0, 0, 0)
     this.shipRoot.position.set(0, 0, 0)
@@ -166,13 +180,16 @@ export class Game {
     this.targetPosition.fromArray([...MISSION_DEFINITIONS[id].worldTarget])
     this.targetGroup.position.copy(this.targetPosition)
     this.targetGroup.visible = true
-    this.relayGroup.visible = id === 'relay'
+    // Kessler Gate reuses the relay hull; it is the only non-lunar station model.
+    this.relayGroup.visible = id !== 'lunar'
     this.lunarGroup.visible = id === 'lunar'
     this.moonGroup.visible = id === 'lunar'
     this.moonGroup.position.copy(this.targetPosition).add(new THREE.Vector3(0, -31, -9))
     this.backgroundOrbit.position.copy(this.moonGroup.position)
     this.servicePosition.copy(this.targetPosition).add(new THREE.Vector3(...MISSION_DEFINITIONS[id].serviceOffset))
     this.evaRoot.position.copy(this.servicePosition)
+    const debris = MISSION_DEFINITIONS[id].debris
+    if (debris) this.spawnDebris(debris, this.targetPosition)
     this.camera.position.set(0, 5, 17)
     this.camera.lookAt(0, 0, -5)
   }
@@ -188,6 +205,7 @@ export class Game {
   toTitle(): void {
     this.mode = 'title'
     this.stage = 'approach'
+    this.clearDebris()
     this.velocity.set(0, 0, 0)
     this.evaVelocity.set(0, 0, 0)
     this.avatarRoot.visible = false
@@ -253,7 +271,8 @@ export class Game {
     const actionKey = this.stage === 'eva' ? def.repairActionKey : this.stage === 'docked' ? 'action.beginEva' : 'action.dock'
     const statusKey = this.stage === 'eva'
       ? (this.avatarRoot.position.distanceTo(this.tetherAnchor) > CONFIG.eva.tetherLength * 0.82 ? 'status.tether' : 'status.eva')
-      : this.stage === 'approach' && dock.inRange && dock.safeSpeed && !dock.aligned ? 'status.align'
+      : this.stage === 'approach' && this.debrisRocks.length > 0 && this.nearestDebrisDistance() < 18 ? 'status.debris'
+        : this.stage === 'approach' && dock.inRange && dock.safeSpeed && !dock.aligned ? 'status.align'
         : this.input.held('brake') || this.input.move.y < -RETRO_THRESHOLD ? 'status.retro'
           : this.input.held('sprint') ? 'status.boost' : 'status.nominal'
     return {
@@ -262,6 +281,7 @@ export class Game {
       canDock: dock.ready, dockDistance, oxygen: Math.max(0, this.oxygen / CONFIG.eva.oxygenSeconds * 100),
       tether: this.avatarRoot.position.distanceTo(this.tetherAnchor), tetherLimit: CONFIG.eva.tetherLength,
       serviceDistance, canService: canServiceRelay(serviceDistance, CONFIG.eva.repairRadius), statusKey,
+      hull: this.hull, hazard: this.debrisRocks.length > 0,
     }
   }
 
@@ -313,6 +333,7 @@ export class Game {
     const maxSpeed = CONFIG.flight.maxSpeed * (boost ? 1.3 : 1)
     if (this.velocity.length() > maxSpeed) this.velocity.setLength(maxSpeed)
     this.shipRoot.position.addScaledVector(this.velocity, dt)
+    this.stepDebris(dt)
 
     if (interact) {
       const distance = this.shipRoot.position.distanceTo(this.targetPosition)
@@ -329,6 +350,54 @@ export class Game {
         this.hooks.message('message.dockAlignment')
       }
     }
+  }
+
+  /** Moves the belt, syncs the visuals and turns an overlapping rock into hull damage. */
+  private stepDebris(dt: number): void {
+    if (!this.debrisRocks.length || this.stage !== 'approach') return
+    this.invulnerable = Math.max(0, this.invulnerable - dt)
+    advanceDebris(this.debrisRocks, dt)
+    for (let i = 0; i < this.debrisRocks.length; i += 1) this.debrisVisuals[i].position.copy(this.debrisRocks[i].position)
+    const impact = hitDebris(this.shipRoot.position, CONFIG.hazard.shipRadius, this.debrisRocks)
+    if (!impact || this.invulnerable > 0) return
+    this.hull = Math.max(0, this.hull - CONFIG.hazard.damage)
+    this.invulnerable = CONFIG.hazard.invulnerable
+    this.velocity.multiplyScalar(0.4)
+    this.audio.play('hurt')
+    this.hooks.message('message.debrisHit')
+    if (this.hull <= 0) this.failMission()
+  }
+
+  private nearestDebrisDistance(): number {
+    let nearest = Number.POSITIVE_INFINITY
+    for (const rock of this.debrisRocks) nearest = Math.min(nearest, this.shipRoot.position.distanceTo(rock.position))
+    return nearest
+  }
+
+  private spawnDebris(spec: DebrisSpec, target: THREE.Vector3): void {
+    for (const rock of createDebrisField(spec, target)) {
+      const mesh = new THREE.Mesh(this.debrisGeometry, this.debrisMaterial)
+      mesh.scale.setScalar(rock.radius)
+      mesh.position.copy(rock.position)
+      mesh.rotation.set(rock.radius * 2.1, rock.radius * 3.7, rock.radius * 5.3)
+      this.debrisRoot.add(mesh)
+      this.debrisVisuals.push(mesh)
+      this.debrisRocks.push(rock)
+    }
+  }
+
+  private clearDebris(): void {
+    this.debrisRoot.clear()
+    this.debrisRocks.length = 0
+    this.debrisVisuals.length = 0
+  }
+
+  private failMission(): void {
+    this.stage = 'failed'
+    this.mode = 'ended'
+    this.velocity.set(0, 0, 0)
+    this.audio.play('lose')
+    this.hooks.missionFailed(this.missionId)
   }
 
   /** Cosine of the angle between the ship's nose and the docking collar; 1 when nose-on. */

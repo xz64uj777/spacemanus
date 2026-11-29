@@ -2,7 +2,7 @@ import type { Audio } from '../engine/audio'
 import type { I18n } from '../engine/i18n'
 import type { Input } from '../engine/input'
 import type { Quality, SaveData, SaveStore } from '../engine/save'
-import type { CampaignProgress, MissionId, MissionStage } from '../game/missions'
+import { completedCount, isMissionComplete, isMissionUnlocked, MISSION_DEFINITIONS, nextMission, type CampaignProgress, type MissionId, type MissionStage } from '../game/missions'
 import { FAVICON_URL } from '../game/model-urls'
 
 export type HudSnapshot = {
@@ -20,6 +20,8 @@ export type HudSnapshot = {
   serviceDistance: number
   canService: boolean
   statusKey: string
+  hull: number
+  hazard: boolean
 }
 
 type UiActions = {
@@ -82,8 +84,8 @@ export class OrbitalUi {
     this.screen = 'mission-control'
     this.root.querySelectorAll<HTMLElement>('.mission-card').forEach(card => {
       const id = card.dataset.mission as MissionId
-      const unlocked = id === 'relay' || progress.relayComplete
-      const completed = id === 'relay' ? progress.relayComplete : progress.lunarComplete
+      const unlocked = isMissionUnlocked(progress, id)
+      const completed = isMissionComplete(progress, id)
       const button = card.querySelector<HTMLButtonElement>('[data-action="launch"]')!
       button.disabled = !unlocked
       card.classList.toggle('is-locked', !unlocked)
@@ -91,7 +93,7 @@ export class OrbitalUi {
       const badge = card.querySelector<HTMLElement>('.mission-badge')!
       badge.textContent = this.i18n.t(completed ? 'mission.status.complete' : unlocked ? 'mission.status.ready' : 'mission.status.locked')
     })
-    this.q<HTMLElement>('.career-count').textContent = this.i18n.t('campaign.count', { done: Number(progress.relayComplete) + Number(progress.lunarComplete) })
+    this.q<HTMLElement>('.career-count').textContent = this.i18n.t('campaign.count', { done: completedCount(progress) })
     this.root.classList.remove('is-eva')
     this.setActive('mission-control')
   }
@@ -100,8 +102,8 @@ export class OrbitalUi {
     this.screen = 'flight'
     this.root.classList.remove('is-eva')
     this.setActive('flight')
-    this.q<HTMLElement>('.flight-mission-title').textContent = this.i18n.t(id === 'relay' ? 'mission.relay.title' : 'mission.lunar.title')
-    this.q<HTMLElement>('.flight-destination').textContent = this.i18n.t(id === 'relay' ? 'mission.relay.destination' : 'mission.lunar.destination')
+    this.q<HTMLElement>('.flight-mission-title').textContent = this.i18n.t(MISSION_DEFINITIONS[id].titleKey)
+    this.q<HTMLElement>('.flight-destination').textContent = this.i18n.t(MISSION_DEFINITIONS[id].destinationKey)
   }
 
   showPause(): void {
@@ -116,16 +118,41 @@ export class OrbitalUi {
   }
 
   showDebrief(id: MissionId): void {
-    const final = id === 'lunar'
+    const upcoming = nextMission(id)
+    const final = upcoming === null
     this.q<HTMLElement>('.debrief-eyebrow').textContent = this.i18n.t(final ? 'debrief.campaign' : 'debrief.mission')
-    this.q<HTMLElement>('.debrief-title').textContent = this.i18n.t(final ? 'debrief.complete.title' : 'debrief.relay.title')
-    this.q<HTMLElement>('.debrief-copy').textContent = this.i18n.t(final ? 'debrief.complete.copy' : 'debrief.relay.copy')
+    this.q<HTMLElement>('.debrief-title').textContent = this.i18n.t(final ? 'debrief.complete.title' : `debrief.${id}.title`)
+    this.q<HTMLElement>('.debrief-copy').textContent = this.i18n.t(final ? 'debrief.complete.copy' : `debrief.${id}.copy`)
+    const stamp = this.q<HTMLElement>('.debrief-stamp')
+    stamp.textContent = '✓'
+    stamp.classList.remove('is-failed')
     const next = this.q<HTMLButtonElement>('[data-action="next-mission"]')
     next.hidden = final
+    if (upcoming) {
+      next.dataset.mission = upcoming
+      next.querySelector('span')!.textContent = this.i18n.t(upcoming === 'kessler' ? 'action.nextKessler' : 'action.nextMission')
+    }
     this.q<HTMLElement>('.debrief-complete').hidden = !final
     this.q<HTMLElement>('.debrief-overlay').classList.add('is-active')
     this.q<HTMLElement>('.debrief-overlay').setAttribute('aria-hidden', 'false')
     requestAnimationFrame(() => (final ? this.q<HTMLElement>('[data-action="control-room"]') : next)?.focus({ preventScroll: true }))
+  }
+
+  showFailure(id: MissionId): void {
+    this.q<HTMLElement>('.debrief-eyebrow').textContent = this.i18n.t('debrief.mission')
+    const stamp = this.q<HTMLElement>('.debrief-stamp')
+    stamp.textContent = '✕'
+    stamp.classList.add('is-failed')
+    this.q<HTMLElement>('.debrief-title').textContent = this.i18n.t('debrief.failed.title')
+    this.q<HTMLElement>('.debrief-copy').textContent = this.i18n.t('debrief.failed.copy')
+    this.q<HTMLElement>('.debrief-complete').hidden = true
+    const next = this.q<HTMLButtonElement>('[data-action="next-mission"]')
+    next.hidden = false
+    next.dataset.mission = id
+    next.querySelector('span')!.textContent = this.i18n.t('action.retryRun')
+    this.q<HTMLElement>('.debrief-overlay').classList.add('is-active')
+    this.q<HTMLElement>('.debrief-overlay').setAttribute('aria-hidden', 'false')
+    requestAnimationFrame(() => next.focus({ preventScroll: true }))
   }
 
   hideDebrief(): void {
@@ -146,6 +173,10 @@ export class OrbitalUi {
     this.q<HTMLElement>('.oxygen-value').textContent = `${Math.ceil(data.oxygen)}%`
     this.q<HTMLElement>('.tether-fill').style.width = `${Math.min(100, data.tether / Math.max(1, data.tetherLimit) * 100)}%`
     this.q<HTMLElement>('.tether-value').textContent = `${data.tether.toFixed(1)} / ${data.tetherLimit} m`
+    this.q<HTMLElement>('.hull-data').classList.toggle('is-hidden', eva || !data.hazard)
+    this.q<HTMLElement>('.hull-data').classList.toggle('is-critical', data.hull <= 40)
+    this.q<HTMLElement>('.hull-fill').style.width = `${Math.max(0, Math.min(100, data.hull))}%`
+    this.q<HTMLElement>('.hull-value').textContent = `${Math.ceil(data.hull)}%`
     this.root.classList.toggle('is-eva', eva)
     const action = this.q<HTMLButtonElement>('.context-action')
     action.querySelector('span')!.textContent = this.i18n.t(data.actionKey)
@@ -207,7 +238,7 @@ export class OrbitalUi {
     }
     if (action === 'resume') this.actions.resume()
     else if (action === 'control-room') this.actions.returnToControl()
-    else if (action === 'next-mission') this.actions.launch('lunar')
+    else if (action === 'next-mission') this.actions.launch((button.dataset.mission as MissionId | undefined) ?? 'lunar')
     else if (action === 'interact') this.actions.interact()
     else if (action === 'pause') window.dispatchEvent(new CustomEvent('game:pause'))
     else if (action === 'help') this.toggleHelp(!this.helpVisible)
@@ -274,6 +305,7 @@ export class OrbitalUi {
       ['.dossier-heading span:first-child', 'mission.queue'], ['.dossier-heading span:last-child', 'mission.queueCount'],
       ['.mission-card[data-mission="relay"] .mission-tags span:first-child', 'mission.relay.region'],
       ['.mission-card[data-mission="lunar"] .mission-tags span:first-child', 'mission.lunar.region'],
+      ['.mission-card[data-mission="kessler"] .mission-tags span:first-child', 'mission.kessler.region'],
       ['.dossier-foot span:first-child', 'control.flightDirector'], ['.dossier-foot span:last-child', 'control.crew'],
       ['.control-footer span:first-child', 'control.footerLeft'], ['.control-footer span:last-child', 'control.footerRight'],
       ['.help-card .eyebrow', 'help.eyebrow'], ['.help-card h2', 'help.title'],
@@ -287,6 +319,7 @@ export class OrbitalUi {
       ['.flight-data .data-row:nth-child(2) > span', 'flight.speedLabel'], ['.flight-data .data-row:nth-child(3) > span', 'flight.statusLabel'],
       ['.eva-data .data-row:nth-child(1) > span', 'hud.oxygen'], ['.eva-data .data-row:nth-child(3) > span', 'hud.tether'],
       ['.eva-data .data-row:nth-child(5) > span', 'hud.service'],
+      ['.hull-data .data-row > span', 'hud.hull'],
       ['.dock-target small', 'flight.dockVector'], ['.control-hint span:nth-child(2)', 'flight.thrustHint'],
       ['.control-hint span:nth-child(4)', 'flight.steerHint'], ['.control-hint span:nth-child(6)', 'flight.brakeHint'],
       ['.eva-controls', 'flight.evaControls'], ['.pause-overlay .eyebrow', 'pause.eyebrow'],
@@ -351,11 +384,11 @@ export class OrbitalUi {
       <p class="eyebrow"><span>FLIGHT DECK 01</span><span>·</span><span>SOLO CAREER</span></p>
       <h1>Beyond the<br><em>blue.</em></h1>
       <p class="control-intro">Pilot a reusable spacecraft, rendezvous with an orbital relay, then take the long road to the lunar frontier.</p>
-      <div class="career-progress"><span class="progress-rule"></span><span>CAMPAIGN RECORD</span><strong class="career-count">0 / 2</strong><span>MISSIONS COMPLETE</span></div>
+      <div class="career-progress"><span class="progress-rule"></span><span>CAMPAIGN RECORD</span><strong class="career-count">0 / 3</strong><span>MISSIONS COMPLETE</span></div>
       <button class="help-link" data-action="help"><span class="help-icon">?</span> FLIGHT CONTROLS <span>↗</span></button>
     </div>
     <div class="mission-dossier">
-      <div class="dossier-heading"><span>MISSION QUEUE</span><span>01 — 02</span></div>
+      <div class="dossier-heading"><span>MISSION QUEUE</span><span>01 — 03</span></div>
       <article class="mission-card" data-mission="relay">
         <div class="mission-numeral">01</div><div class="mission-info"><div class="mission-tags"><span>LOW EARTH ORBIT</span><span class="mission-badge"></span></div>
           <h2 data-i18n="mission.relay.title">Relay Seven</h2><p data-i18n="mission.relay.subtitle">240 KM · EVA SERVICE</p><p class="mission-brief" data-i18n="mission.relay.briefing">Rendezvous with the orbital relay, then cross open space to repair its sun sensor.</p>
@@ -365,6 +398,11 @@ export class OrbitalUi {
         <div class="mission-numeral">02</div><div class="mission-info"><div class="mission-tags"><span>LUNAR TRANSFER</span><span class="mission-badge"></span></div>
           <h2 data-i18n="mission.lunar.title">South Pole Outpost</h2><p data-i18n="mission.lunar.subtitle">384,400 KM · EVA SERVICE</p><p class="mission-brief" data-i18n="mission.lunar.briefing">Carry a science package through a long transfer, dock at the polar habitat, then install it on the exterior locker.</p>
           <button class="launch-button" data-action="launch" data-mission="lunar"><span data-i18n="action.launch">LAUNCH MISSION</span><b>↗</b></button></div>
+      </article>
+      <article class="mission-card mission-card-debris" data-mission="kessler">
+        <div class="mission-numeral">03</div><div class="mission-info"><div class="mission-tags"><span>DEBRIS BELT</span><span class="mission-badge"></span></div>
+          <h2 data-i18n="mission.kessler.title">Kessler Run</h2><p data-i18n="mission.kessler.subtitle">980 KM · DEBRIS HAZARD</p><p class="mission-brief" data-i18n="mission.kessler.briefing">Deliver a replacement gyro through a decaying debris belt. Impacts cost hull integrity — four solid hits end the run.</p>
+          <button class="launch-button" data-action="launch" data-mission="kessler"><span data-i18n="action.launch">LAUNCH MISSION</span><b>↗</b></button></div>
       </article>
       <div class="dossier-foot"><span>FLIGHT DIRECTOR: YOU</span><span>CREWED / SINGLE PILOT</span></div>
     </div>
@@ -387,6 +425,7 @@ export class OrbitalUi {
       <div class="objective-strip"><small>ACTIVE OBJECTIVE</small><strong class="objective-title"></strong></div>
       <button class="pause-button" data-action="pause" data-i18n-label="flight.pauseLabel"><span>Ⅱ</span><small>ESC</small></button></header>
     <div class="flight-left"><div class="readout-label">DESTINATION</div><strong class="flight-destination"></strong><div class="flight-data"><div class="data-row"><span>RANGE</span><b><i class="flight-range">—</i> <small>KM</small></b></div><div class="data-row"><span>RELATIVE SPEED</span><b><i class="flight-speed">0</i> <small>M/S</small></b></div><div class="data-row status-row"><span>FLIGHT STATUS</span><b class="flight-status">NOMINAL</b></div></div>
+      <div class="hull-data is-hidden"><div class="data-row"><span>HULL INTEGRITY</span><b class="hull-value">100%</b></div><div class="meter hull-meter"><i class="hull-fill"></i></div></div>
       <div class="eva-data is-hidden"><div class="data-row"><span>SUIT O₂</span><b class="oxygen-value">100%</b></div><div class="meter"><i class="oxygen-fill"></i></div><div class="data-row tether-row"><span>SAFETY TETHER</span><b class="tether-value">0 / 28 m</b></div><div class="meter tether-meter"><i class="tether-fill"></i></div><div class="data-row"><span>SERVICE PANEL</span><b class="service-range">— m</b></div></div>
     </div>
     <div class="dock-target"><i></i><b>+</b><small>DOCKING VECTOR</small></div>

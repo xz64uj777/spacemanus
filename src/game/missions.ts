@@ -1,6 +1,8 @@
-export type MissionId = 'relay' | 'lunar'
-export type MissionStage = 'approach' | 'docked' | 'eva' | 'complete'
-export type CampaignProgress = { relayComplete: boolean; lunarComplete: boolean }
+import type { DebrisSpec } from './debris'
+
+export type MissionId = 'relay' | 'lunar' | 'kessler'
+export type MissionStage = 'approach' | 'docked' | 'eva' | 'complete' | 'failed'
+export type CampaignProgress = { relayComplete: boolean; lunarComplete: boolean; kesslerComplete: boolean }
 
 export type MissionDefinition = {
   titleKey: string
@@ -12,11 +14,13 @@ export type MissionDefinition = {
   worldDistance: number
   reportedRangeKm: number
   requiresEva: boolean
-  /** Target-relative offset of the EVA service beacon. */
+  /** Target-relative offset of the EVA service beacon. Unused when `requiresEva` is false. */
   serviceOffset: readonly [number, number, number]
   repairActionKey: string
   repairMessageKey: string
   dockedMessageKey: string
+  /** Present only on runs that fly through a debris belt. */
+  debris?: DebrisSpec
 }
 
 export const MISSION_DEFINITIONS: Record<MissionId, MissionDefinition> = {
@@ -60,32 +64,79 @@ export const MISSION_DEFINITIONS: Record<MissionId, MissionDefinition> = {
     repairMessageKey: 'message.packageRange',
     dockedMessageKey: 'message.lunarDocked',
   },
+  kessler: {
+    titleKey: 'mission.kessler.title',
+    subtitleKey: 'mission.kessler.subtitle',
+    briefingKey: 'mission.kessler.briefing',
+    destinationKey: 'mission.kessler.destination',
+    objectiveKeys: {
+      approach: 'objective.kessler.approach',
+      dock: 'objective.kessler.dock',
+    },
+    worldTarget: [-28, 8, -168],
+    worldDistance: Math.hypot(28, 8, 168),
+    reportedRangeKm: 980,
+    requiresEva: false,
+    // No spacewalk on this run; the EVA-only fields stay inert.
+    serviceOffset: [0, 0, 0],
+    repairActionKey: 'action.dock',
+    repairMessageKey: 'message.outOfRange',
+    dockedMessageKey: 'message.docked',
+    debris: { count: 30, seed: 0x4b33, speed: 3.4, spread: 24 },
+  },
 }
 
-export const INITIAL_CAMPAIGN: CampaignProgress = Object.freeze({ relayComplete: false, lunarComplete: false })
+export const INITIAL_CAMPAIGN: CampaignProgress = Object.freeze({
+  relayComplete: false,
+  lunarComplete: false,
+  kesslerComplete: false,
+})
 export const CAMPAIGN_STORAGE_KEY = 'orbital.campaign.v1'
+
+/** Campaign order; each mission unlocks when the previous one is complete. */
+export const MISSION_ORDER: readonly MissionId[] = Object.freeze(['relay', 'lunar', 'kessler'])
 
 export function parseCampaign(raw: string | null): CampaignProgress {
   if (!raw) return { ...INITIAL_CAMPAIGN }
   try {
     const data = JSON.parse(raw) as Record<string, unknown>
+    const relayComplete = data.relayComplete === true
+    const lunarComplete = relayComplete && data.lunarComplete === true
     return {
-      relayComplete: data.relayComplete === true,
-      lunarComplete: data.lunarComplete === true && data.relayComplete === true,
+      relayComplete,
+      lunarComplete,
+      kesslerComplete: lunarComplete && data.kesslerComplete === true,
     }
   } catch {
     return { ...INITIAL_CAMPAIGN }
   }
 }
 
+export function isMissionComplete(progress: CampaignProgress, id: MissionId): boolean {
+  return id === 'relay' ? progress.relayComplete : id === 'lunar' ? progress.lunarComplete : progress.kesslerComplete
+}
+
+export function completedCount(progress: CampaignProgress): number {
+  return MISSION_ORDER.filter(id => isMissionComplete(progress, id)).length
+}
+
+export function nextMission(id: MissionId): MissionId | null {
+  const index = MISSION_ORDER.indexOf(id)
+  return index >= 0 && index < MISSION_ORDER.length - 1 ? MISSION_ORDER[index + 1] : null
+}
+
 export function recordMission(progress: CampaignProgress, id: MissionId): CampaignProgress {
+  if (!isMissionUnlocked(progress, id)) return progress
   if (id === 'relay') return { ...progress, relayComplete: true }
-  if (!progress.relayComplete) return progress
-  return { relayComplete: true, lunarComplete: true }
+  if (id === 'lunar') return { ...progress, lunarComplete: true }
+  return { ...progress, kesslerComplete: true }
 }
 
 export function isMissionUnlocked(progress: CampaignProgress, id: MissionId): boolean {
-  return id === 'relay' || progress.relayComplete
+  const index = MISSION_ORDER.indexOf(id)
+  if (index < 0) return false
+  if (index === 0) return true
+  return isMissionComplete(progress, MISSION_ORDER[index - 1])
 }
 
 /**

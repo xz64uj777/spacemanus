@@ -1,32 +1,56 @@
 import { describe, expect, it } from 'vitest'
 import {
   canServiceRelay,
+  completedCount,
   dockingReadiness,
   INITIAL_CAMPAIGN,
+  isMissionComplete,
   isMissionUnlocked,
   MISSION_DEFINITIONS,
+  MISSION_ORDER,
+  nextMission,
   parseCampaign,
   recordMission,
   scaledMissionRange,
 } from '../src/game/missions'
 
 describe('Orbital campaign and encounter rules', () => {
-  it('unlocks the close relay first and only unlocks the lunar transfer after it', () => {
+  it('unlocks the relay, then the lunar transfer, then the debris run in order', () => {
     const fresh = { ...INITIAL_CAMPAIGN }
     expect(isMissionUnlocked(fresh, 'relay')).toBe(true)
     expect(isMissionUnlocked(fresh, 'lunar')).toBe(false)
+    expect(isMissionUnlocked(fresh, 'kessler')).toBe(false)
     expect(recordMission(fresh, 'lunar')).toEqual(fresh)
+    expect(recordMission(fresh, 'kessler')).toEqual(fresh)
+
     const relay = recordMission(fresh, 'relay')
-    expect(relay).toEqual({ relayComplete: true, lunarComplete: false })
+    expect(relay).toEqual({ relayComplete: true, lunarComplete: false, kesslerComplete: false })
     expect(isMissionUnlocked(relay, 'lunar')).toBe(true)
-    expect(recordMission(relay, 'lunar')).toEqual({ relayComplete: true, lunarComplete: true })
+    expect(isMissionUnlocked(relay, 'kessler')).toBe(false)
+    expect(recordMission(relay, 'kessler')).toEqual(relay)
+
+    const lunar = recordMission(relay, 'lunar')
+    expect(lunar).toEqual({ relayComplete: true, lunarComplete: true, kesslerComplete: false })
+    expect(isMissionUnlocked(lunar, 'kessler')).toBe(true)
+    expect(completedCount(lunar)).toBe(2)
+    expect(nextMission('relay')).toBe('lunar')
+    expect(nextMission('lunar')).toBe('kessler')
+    expect(nextMission('kessler')).toBeNull()
+
+    const complete = recordMission(lunar, 'kessler')
+    expect(isMissionComplete(complete, 'kessler')).toBe(true)
+    expect(completedCount(complete)).toBe(MISSION_ORDER.length)
+    expect(MISSION_ORDER).toEqual(['relay', 'lunar', 'kessler'])
   })
 
-  it('sanitizes campaign saves and prevents a lunar flag from bypassing the relay', () => {
-    expect(parseCampaign(null)).toEqual({ relayComplete: false, lunarComplete: false })
-    expect(parseCampaign('not-json')).toEqual({ relayComplete: false, lunarComplete: false })
-    expect(parseCampaign('{"relayComplete":false,"lunarComplete":true}')).toEqual({ relayComplete: false, lunarComplete: false })
-    expect(parseCampaign('{"relayComplete":true,"lunarComplete":true}')).toEqual({ relayComplete: true, lunarComplete: true })
+  it('sanitizes campaign saves and refuses to let a later flag bypass its prerequisites', () => {
+    const blank = { relayComplete: false, lunarComplete: false, kesslerComplete: false }
+    expect(parseCampaign(null)).toEqual(blank)
+    expect(parseCampaign('not-json')).toEqual(blank)
+    expect(parseCampaign('{"relayComplete":false,"lunarComplete":true,"kesslerComplete":true}')).toEqual(blank)
+    expect(parseCampaign('{"relayComplete":true,"lunarComplete":false,"kesslerComplete":true}')).toEqual({ relayComplete: true, lunarComplete: false, kesslerComplete: false })
+    expect(parseCampaign('{"relayComplete":true,"lunarComplete":true}')).toEqual({ relayComplete: true, lunarComplete: true, kesslerComplete: false })
+    expect(parseCampaign('{"relayComplete":true,"lunarComplete":true,"kesslerComplete":true}')).toEqual({ relayComplete: true, lunarComplete: true, kesslerComplete: true })
   })
 
   it('gives the far mission a materially longer destination and a distinct displayed range', () => {
@@ -60,6 +84,17 @@ describe('Orbital campaign and encounter rules', () => {
     expect(lunar.objectiveKeys.repair).not.toBe(relay.objectiveKeys.repair)
     expect(lunar.repairActionKey).not.toBe(relay.repairActionKey)
     expect(lunar.serviceOffset).not.toEqual(relay.serviceOffset)
+  })
+
+  it('puts a damaging debris belt on the third mission only', () => {
+    const kessler = MISSION_DEFINITIONS.kessler
+    expect(kessler.requiresEva).toBe(false)
+    expect(kessler.debris?.count).toBeGreaterThan(0)
+    expect(kessler.debris?.spread).toBeGreaterThan(0)
+    expect(MISSION_DEFINITIONS.relay.debris).toBeUndefined()
+    expect(MISSION_DEFINITIONS.lunar.debris).toBeUndefined()
+    expect(kessler.worldTarget).not.toEqual(MISSION_DEFINITIONS.lunar.worldTarget)
+    expect(kessler.worldDistance).toBeGreaterThan(MISSION_DEFINITIONS.relay.worldDistance)
   })
 
   it('requires the EVA astronaut to be within the reachable repair envelope', () => {
