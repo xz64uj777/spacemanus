@@ -6,10 +6,12 @@ import { Input } from './engine/input'
 import { GameLoop } from './engine/loop'
 import { Renderer, suggestQuality } from './engine/renderer'
 import { SAVE_KEY, SaveStore } from './engine/save'
+import { targetBearing } from './game/bearing'
 import { Game } from './game/game'
 import { CAMPAIGN_STORAGE_KEY, isMissionUnlocked, parseCampaign, recordMission, type MissionId } from './game/missions'
 import { loadRegisteredModels } from './game/model-loading'
 import { MODEL_URLS } from './game/model-urls'
+import { updateDockMarker } from './ui/dock-marker'
 import { OrbitalUi } from './ui/orbital-ui'
 import { TouchControls } from './ui/touch'
 
@@ -54,6 +56,7 @@ async function boot(): Promise<void> {
   if (firstRun) save.update({ quality: suggestQuality() })
   ui.refreshSettings()
   const renderer = new Renderer(canvas, save.data.quality)
+  const dockMarker = uiRoot.querySelector<HTMLElement>('.dock-target')
 
   function startMission(id: MissionId): void {
     if (!game) return
@@ -148,7 +151,11 @@ async function boot(): Promise<void> {
           ui.frame(frameSeconds)
           if (loop) loop.paused = game?.mode === 'paused'
           game?.render(alpha, frameSeconds)
-          if (game?.mode === 'playing') ui.updateHud(game.hud())
+          if (game?.mode === 'playing') {
+            const hud = game.hud()
+            ui.updateHud(hud)
+            updateDockMarker(dockMarker, targetBearing(game.camera, game.targetPosition), hud.dockDistance, hud.stage === 'approach')
+          }
         },
       })
       loop.start()
