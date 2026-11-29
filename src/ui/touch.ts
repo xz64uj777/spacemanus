@@ -14,6 +14,15 @@ const LATCH_GROUPS: Partial<Record<Action, readonly Action[]>> = {
   brake: ['sprint', 'brake'],
 }
 
+/** Hold the pointer on `btn`, ignoring browsers that refuse capture, so the tap never gets stuck on. */
+function capture(btn: HTMLElement, pointerId: number): void {
+  try {
+    btn.setPointerCapture(pointerId)
+  } catch {
+    // Some pointer origins (synthetic or already-cancelled) cannot be captured; the window release still ends the tap.
+  }
+}
+
 export function isLatching(action: Action): boolean {
   return LATCH_ACTIONS.includes(action)
 }
@@ -157,7 +166,7 @@ export class TouchControls {
         btn.addEventListener('pointerdown', e => {
           e.preventDefault()
           // Capture the finger, so a thumb that slides off the round button still reports its lift here.
-          btn.setPointerCapture(e.pointerId)
+          capture(btn, e.pointerId)
           this.pressed.add(e.pointerId)
           this.toggleLatch(action)
         })
@@ -173,7 +182,7 @@ export class TouchControls {
       // Non-latching buttons stay held for as long as the thumb is down.
       btn.addEventListener('pointerdown', e => {
         e.preventDefault()
-        btn.setPointerCapture(e.pointerId)
+        capture(btn, e.pointerId)
         btn.classList.add('is-down')
         this.input.setTouchButton(action, true)
       })
