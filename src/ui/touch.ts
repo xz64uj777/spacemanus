@@ -3,7 +3,7 @@ import type { Action, Input } from '../engine/input'
 /** Inside this radius the stick reports no thrust, so a resting thumb cannot push the ship around. */
 export const STICK_DEAD_ZONE = 0.14
 
-/** Buttons that latch on tap instead of only while held, so a thumb can steer with thrust engaged. */
+/** Thrust buttons driven by a tap rather than a hold: one tap engages, lifting the thumb ends it. */
 export const LATCH_ACTIONS: readonly Action[] = ['jump', 'descend', 'sprint', 'brake']
 
 /** Each group is one axis; engaging a member releases the other so the ship never fights itself. */
@@ -42,6 +42,11 @@ export class TouchLatches {
     return changes
   }
 
+  /** End a tap: release `action` and report which buttons were lit. */
+  release(action: Action): Action[] {
+    return this.engaged.delete(action) ? [action] : []
+  }
+
   /** Release everything and report which buttons were lit. */
   clear(): Action[] {
     const was = [...this.engaged]
@@ -64,7 +69,7 @@ export function shapeStick(x: number, y: number): { x: number; y: number } {
 
 /**
  * On-screen touch controls: a floating stick on the left half, drag-to-look on the right half,
- * and latching RISE / FALL / BOOST / BRAKE buttons. Enabled automatically on the first touch.
+ * and tap-only RISE / FALL / BOOST / BRAKE buttons. Enabled automatically on the first touch.
  */
 export class TouchControls {
   private stickId: number | null = null
@@ -145,6 +150,9 @@ export class TouchControls {
           e.preventDefault()
           this.toggleLatch(action)
         })
+        // A tap is one press and release: lifting the thumb ends the thrust, exactly as it does.
+        btn.addEventListener('pointerup', () => this.releaseLatch(action))
+        btn.addEventListener('pointercancel', () => this.releaseLatch(action))
         continue
       }
       // Non-latching buttons stay held for as long as the thumb is down.
@@ -166,6 +174,10 @@ export class TouchControls {
   /** Tap-to-toggle a thrust button; the next tap releases it, and its opposite releases it too. */
   private toggleLatch(action: Action): void {
     for (const [changed, on] of this.latches.toggle(action)) this.setLatch(changed, on)
+  }
+
+  private releaseLatch(action: Action): void {
+    for (const changed of this.latches.release(action)) this.setLatch(changed, false)
   }
 
   private setLatch(action: Action, on: boolean): void {

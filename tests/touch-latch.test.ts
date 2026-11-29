@@ -31,6 +31,15 @@ describe('TouchLatches', () => {
     expect(latches.toggle('sprint')).toEqual([['sprint', true], ['brake', false]])
   })
 
+  it('ends a tap when the thumb lifts and leaves the other latches alone', () => {
+    const latches = new TouchLatches()
+    latches.toggle('jump')
+    expect(latches.release('jump')).toEqual(['jump'])
+    expect(latches.get('jump')).toBe(false)
+    expect(latches.release('jump')).toEqual([])
+    expect(latches.get('sprint')).toBe(false)
+  })
+
   it('clears every engaged latch and reports what was lit', () => {
     const latches = new TouchLatches()
     latches.toggle('jump')
@@ -45,6 +54,10 @@ describe('TouchLatches', () => {
 describe('LATCH_ACTIONS', () => {
   it('covers the four thrust buttons in the flight HUD', () => {
     expect([...LATCH_ACTIONS].sort()).toEqual(['brake', 'descend', 'jump', 'sprint'])
+  })
+
+  it('keeps every thrust button tap-driven rather than held', () => {
+    for (const action of LATCH_ACTIONS) expect(isLatching(action)).toBe(true)
   })
 
   it('leaves one-shot actions on hold behavior', () => {
