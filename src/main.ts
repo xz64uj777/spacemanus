@@ -12,6 +12,7 @@ import { CAMPAIGN_STORAGE_KEY, isMissionUnlocked, parseCampaign, recordMission, 
 import { loadRegisteredModels } from './game/model-loading'
 import { MODEL_URLS } from './game/model-urls'
 import { updateDockMarker } from './ui/dock-marker'
+import { syncTouchAction } from './ui/touch-action'
 import { OrbitalUi } from './ui/orbital-ui'
 import { TouchControls } from './ui/touch'
 
@@ -154,6 +155,7 @@ async function boot(): Promise<void> {
           if (game?.mode === 'playing') {
             const hud = game.hud()
             ui.updateHud(hud)
+            syncTouchAction(uiRoot, hud)
             updateDockMarker(dockMarker, targetBearing(game.camera, game.targetPosition), hud.dockDistance, hud.stage === 'approach')
           }
         },
