@@ -52,15 +52,17 @@ describe('TouchLatches', () => {
 })
 
 describe('LATCH_ACTIONS', () => {
-  it('covers the four thrust buttons in the flight HUD', () => {
-    expect([...LATCH_ACTIONS].sort()).toEqual(['brake', 'descend', 'jump', 'sprint'])
+  it('covers the precision and pulse mode toggles', () => {
+    expect([...LATCH_ACTIONS].sort()).toEqual(['precision', 'pulse'])
   })
 
-  it('keeps every thrust button tap-driven rather than held', () => {
+  it('keeps mode buttons as tap toggles', () => {
     for (const action of LATCH_ACTIONS) expect(isLatching(action)).toBe(true)
   })
 
-  it('leaves one-shot actions on hold behavior', () => {
+  it('leaves thrust and one-shot actions on hold behavior', () => {
+    expect(isLatching('jump')).toBe(false)
+    expect(isLatching('brake')).toBe(false)
     expect(isLatching('dash')).toBe(false)
     expect(isLatching('interact')).toBe(false)
   })

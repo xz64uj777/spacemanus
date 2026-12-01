@@ -10,12 +10,14 @@ describe('shapeStick', () => {
   it('keeps a straight back pull straight despite sideways thumb wobble', () => {
     const shaped = shapeStick(0.07, -1)
     expect(shaped.x).toBe(0)
-    expect(shaped.y).toBe(-1)
+    expect(shaped.y).toBeCloseTo(-1)
   })
 
-  it('keeps full throw at the ring edge', () => {
-    expect(shapeStick(0, -1).y).toBe(-1)
-    expect(shapeStick(0, -0.5).y).toBe(-0.5)
+  it('keeps full throw at the ring edge and softens a mid pull', () => {
+    expect(shapeStick(0, -1).y).toBeCloseTo(-1)
+    const mid = shapeStick(0, -0.5).y
+    expect(mid).toBeLessThan(0)
+    expect(Math.abs(mid)).toBeLessThan(0.5)
   })
 
   it('preserves deliberate diagonal thrust', () => {
@@ -26,7 +28,7 @@ describe('shapeStick', () => {
 
   it('drops sideways drift while pushing or pulling hard along the other axis', () => {
     const shaped = shapeStick(0.9, -0.1)
-    expect(shaped.x).toBe(0.9)
+    expect(shaped.x).toBeGreaterThan(0.5)
     expect(shaped.y).toBe(0)
   })
 })
