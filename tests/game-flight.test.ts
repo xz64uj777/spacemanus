@@ -25,10 +25,27 @@ function buildGame(models: { ship?: { scene: THREE.Group; animations?: unknown[]
   const heldActions = new Set<string>()
   const input = {
     move: { x: 0, y: 0 },
+    precisionMode: false,
+    pulseMode: false,
     consume: vi.fn(() => false),
     held: vi.fn((action: string) => heldActions.has(action)),
     endFrame: vi.fn(),
     takeLook: vi.fn(() => ({ x: 0, y: 0 })),
+    intent() {
+      return {
+        translate: {
+          x: this.move.x,
+          y: this.move.y,
+          z: Number(heldActions.has('jump')) - Number(heldActions.has('descend')),
+        },
+        look: this.takeLook(),
+        roll: Number(heldActions.has('rollRight')) - Number(heldActions.has('rollLeft')),
+        boost: heldActions.has('sprint'),
+        brake: heldActions.has('brake'),
+        precision: this.precisionMode,
+        pulse: this.pulseMode,
+      }
+    },
   }
   const renderer = { applyQuality: vi.fn(), render: vi.fn() }
   const audio = { play: vi.fn() }

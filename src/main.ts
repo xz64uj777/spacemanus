@@ -43,6 +43,7 @@ async function boot(): Promise<void> {
       save.update(patch)
       input.sensitivity = save.data.sensitivity
       input.invertY = save.data.invertY
+      input.deadzone = save.data.deadzone
       audio.setVolumes(save.data.musicVolume, save.data.sfxVolume, save.data.muted)
       if (game) {
         game.setQuality(save.data.quality)
@@ -53,6 +54,7 @@ async function boot(): Promise<void> {
 
   input.sensitivity = save.data.sensitivity
   input.invertY = save.data.invertY
+  input.deadzone = save.data.deadzone
   audio.setVolumes(save.data.musicVolume, save.data.sfxVolume, save.data.muted)
   if (firstRun) save.update({ quality: suggestQuality() })
   ui.refreshSettings()
@@ -150,6 +152,7 @@ async function boot(): Promise<void> {
             else if (game?.mode === 'paused') resume()
           }
           ui.frame(frameSeconds)
+          touch?.sync()
           if (loop) loop.paused = game?.mode === 'paused'
           game?.render(alpha, frameSeconds)
           if (game?.mode === 'playing') {

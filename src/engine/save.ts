@@ -16,6 +16,8 @@ export type SaveData = {
   muted: boolean
   sensitivity: number
   invertY: boolean
+  /** Virtual-stick dead zone, 0.05–0.35. */
+  deadzone: number
   quality: Quality
   reducedMotion: boolean
   tutorialDone: boolean
@@ -35,6 +37,7 @@ export function defaultSave(): SaveData {
     muted: false,
     sensitivity: 1,
     invertY: false,
+    deadzone: 0.14,
     quality: 'high',
     reducedMotion: false,
     tutorialDone: false,
@@ -67,6 +70,7 @@ export function parseSave(raw: string | null): SaveData {
     muted: data.muted === true,
     sensitivity: typeof data.sensitivity === 'number' && data.sensitivity >= 0.2 && data.sensitivity <= 3 ? data.sensitivity : base.sensitivity,
     invertY: data.invertY === true,
+    deadzone: typeof data.deadzone === 'number' && data.deadzone >= 0.05 && data.deadzone <= 0.35 ? data.deadzone : base.deadzone,
     quality: data.quality === 'low' || data.quality === 'medium' || data.quality === 'high' ? data.quality : base.quality,
     reducedMotion: data.reducedMotion === true,
     tutorialDone: data.tutorialDone === true,

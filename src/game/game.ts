@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { Audio } from '../engine/audio'
-import type { Input } from '../engine/input'
+import type { ControlIntent, Input } from '../engine/input'
 import type { Renderer } from '../engine/renderer'
 import { CONFIG } from './config'
 import { BASE_FLIGHT_FOV, flightVerticalFov } from './flight-camera'
@@ -223,12 +223,12 @@ export class Game {
     const interact = this.interactRequested || keyboardInteract
     this.interactRequested = false
     if (this.mode !== 'playing') return
-    const look = this.input.takeLook()
+    const intent = this.input.intent(dt)
     if (this.stage === 'eva') {
-      this.stepEVA(dt, look, interact)
+      this.stepEVA(dt, intent, interact)
       return
     }
-    this.stepFlight(dt, look, interact)
+    this.stepFlight(dt, intent, interact)
   }
 
   render(_alpha: number, frameSeconds: number): void {
@@ -294,17 +294,17 @@ export class Game {
     }
   }
 
-  private stepFlight(dt: number, look: { x: number; y: number }, interact: boolean): void {
+  private stepFlight(dt: number, intent: ControlIntent, interact: boolean): void {
     const rotation = this.shipRoot.rotation
     rotation.order = 'YXZ'
-    rotation.y -= look.x
-    rotation.x = THREE.MathUtils.clamp(rotation.x - look.y, -1.25, 1.25)
-    const roll = Number(this.input.held('rollRight')) - Number(this.input.held('rollLeft'))
-    rotation.z += roll * CONFIG.flight.rollSpeed * dt
-    rotation.z *= Math.exp(-CONFIG.flight.angularDamping * dt * 0.12)
+    rotation.y -= intent.look.x
+    rotation.x = THREE.MathUtils.clamp(rotation.x - intent.look.y, -1.25, 1.25)
+    rotation.z += intent.roll * CONFIG.flight.rollSpeed * dt
+    const rollDamp = intent.brake ? 8 : 0.12
+    rotation.z *= Math.exp(-CONFIG.flight.angularDamping * dt * rollDamp)
 
-    const boost = this.input.held('sprint')
-    const throttle = this.input.move.y
+    const boost = intent.boost
+    const throttle = intent.translate.y
     const reversing = throttle < -RETRO_THRESHOLD
     const boosted = boost && throttle > 0
     this.engineGlow.scale.setScalar(boosted ? 1.1 : throttle > 0 ? 0.6 : reversing ? 0.34 : 0.06)
@@ -319,12 +319,11 @@ export class Game {
     const right = tempRight.set(1, 0, 0).applyQuaternion(this.shipRoot.quaternion)
     tempAccel.set(0, 0, 0)
     const thrustScale = boost ? CONFIG.flight.boostMultiplier : 1
-    tempAccel.addScaledVector(forward, this.input.move.y * CONFIG.flight.acceleration * thrustScale)
-    tempAccel.addScaledVector(right, this.input.move.x * CONFIG.flight.strafeAcceleration)
-    if (this.input.held('jump')) tempAccel.addScaledVector(UP, CONFIG.flight.verticalAcceleration)
-    if (this.input.held('descend')) tempAccel.addScaledVector(UP, -CONFIG.flight.verticalAcceleration)
+    tempAccel.addScaledVector(forward, intent.translate.y * CONFIG.flight.acceleration * thrustScale)
+    tempAccel.addScaledVector(right, intent.translate.x * CONFIG.flight.strafeAcceleration)
+    tempAccel.addScaledVector(UP, intent.translate.z * CONFIG.flight.verticalAcceleration)
     this.velocity.addScaledVector(tempAccel, dt)
-    if (this.input.held('brake')) {
+    if (intent.brake) {
       const speed = this.velocity.length()
       if (speed > 0) this.velocity.addScaledVector(this.velocity.clone().normalize(), -Math.min(speed, CONFIG.flight.braking * dt))
     } else {
@@ -433,16 +432,15 @@ export class Game {
     this.hooks.message('message.evaStarted')
   }
 
-  private stepEVA(dt: number, look: { x: number; y: number }, interact: boolean): void {
-    this.evaYaw -= look.x
-    this.evaPitch = THREE.MathUtils.clamp(this.evaPitch - look.y, -0.8, 0.8)
+  private stepEVA(dt: number, intent: ControlIntent, interact: boolean): void {
+    this.evaYaw -= intent.look.x
+    this.evaPitch = THREE.MathUtils.clamp(this.evaPitch - intent.look.y, -0.8, 0.8)
     const forward = tempForward.set(Math.sin(this.evaYaw), 0, -Math.cos(this.evaYaw))
     const right = tempRight.set(Math.cos(this.evaYaw), 0, Math.sin(this.evaYaw))
     tempAccel.set(0, 0, 0)
-    tempAccel.addScaledVector(forward, this.input.move.y * CONFIG.eva.acceleration)
-    tempAccel.addScaledVector(right, this.input.move.x * CONFIG.eva.acceleration)
-    if (this.input.held('jump')) tempAccel.addScaledVector(UP, CONFIG.eva.acceleration)
-    if (this.input.held('descend')) tempAccel.addScaledVector(UP, -CONFIG.eva.acceleration)
+    tempAccel.addScaledVector(forward, intent.translate.y * CONFIG.eva.acceleration)
+    tempAccel.addScaledVector(right, intent.translate.x * CONFIG.eva.acceleration)
+    tempAccel.addScaledVector(UP, intent.translate.z * CONFIG.eva.acceleration)
     this.evaVelocity.addScaledVector(tempAccel, dt).multiplyScalar(Math.exp(-CONFIG.eva.damping * dt))
     if (this.evaVelocity.length() > CONFIG.eva.maxSpeed) this.evaVelocity.setLength(CONFIG.eva.maxSpeed)
     this.avatarRoot.position.addScaledVector(this.evaVelocity, dt)
