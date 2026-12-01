@@ -29,7 +29,7 @@ type UiActions = {
   resume(): void
   returnToControl(): void
   interact(): void
-  settings(patch: Partial<Pick<SaveData, 'musicVolume' | 'sfxVolume' | 'muted' | 'sensitivity' | 'invertY' | 'quality' | 'reducedMotion'>>): void
+  settings(patch: Partial<Pick<SaveData, 'musicVolume' | 'sfxVolume' | 'muted' | 'sensitivity' | 'invertY' | 'deadzone' | 'quality' | 'reducedMotion'>>): void
 }
 
 /** English-only HTML instrument panels layered over the Three.js viewport. */
@@ -271,7 +271,7 @@ export class OrbitalUi {
     const value = control instanceof HTMLInputElement && control.type === 'checkbox'
       ? control.checked
       : key === 'quality' ? control.value as Quality : Number(control.value)
-    this.actions.settings({ [key]: value } as Partial<Pick<SaveData, 'musicVolume' | 'sfxVolume' | 'muted' | 'sensitivity' | 'invertY' | 'quality' | 'reducedMotion'>>)
+    this.actions.settings({ [key]: value } as Partial<Pick<SaveData, 'musicVolume' | 'sfxVolume' | 'muted' | 'sensitivity' | 'invertY' | 'deadzone' | 'quality' | 'reducedMotion'>>)
     this.refreshSettings()
   }
 
@@ -408,11 +408,12 @@ export class OrbitalUi {
     </div>
   </div>
   <footer class="control-footer"><span>ORBITAL: FLIGHT &amp; EVA <i>—</i> INDEPENDENT CREW PROGRAM</span><span>LOCAL FLIGHT RECORDER ACTIVE</span></footer>
-  <aside class="help-overlay" role="dialog" aria-modal="true" aria-labelledby="help-heading" aria-hidden="true"><div class="help-card"><button class="close-help" data-action="help" data-i18n-label="action.closeHelp">×</button><p class="eyebrow">PILOT REFERENCE</p><h2 id="help-heading">Flight controls</h2><div class="help-grid"><span>Thrust / reverse</span><span><kbd>W</kbd> / <kbd>S</kbd></span><span>RCS strafe</span><span><kbd>A</kbd> / <kbd>D</kbd></span><span>Mouse attitude</span><span>Click canvas to look</span><span>Rise / descend</span><span><kbd>Space</kbd> / <kbd>C</kbd></span><span>Roll</span><span><kbd>Q</kbd> / <kbd>Z</kbd></span><span>Boost / brake</span><span><kbd>Shift</kbd> / <kbd>Ctrl</kbd></span><span>Dock / EVA / repair</span><span><kbd>E</kbd></span><span>Pause</span><span><kbd>Esc</kbd></span></div><p class="help-touch" data-i18n="help.touch">To start: tap LAUNCH MISSION on Relay Seven. LEFT STICK: thrust and RCS strafe. DRAG RIGHT SIDE: steer. RISE / FALL: vertical movement. BOOST / BRAKE: speed. Tap the action prompt to dock, start the spacewalk or repair. Tap pause to hold.</p><p class="help-pad" data-i18n="help.gamepad"></p><p class="help-note">Bring relative speed below 7 m/s and point the nose at the docking collar before docking. On EVA, keep inside your tether and reach the beacon before oxygen runs low.</p></div></aside>
+  <aside class="help-overlay" role="dialog" aria-modal="true" aria-labelledby="help-heading" aria-hidden="true"><div class="help-card"><button class="close-help" data-action="help" data-i18n-label="action.closeHelp">×</button><p class="eyebrow">PILOT REFERENCE</p><h2 id="help-heading">Flight controls</h2><div class="help-grid"><span>Thrust / reverse</span><span><kbd>W</kbd> / <kbd>S</kbd></span><span>RCS strafe</span><span><kbd>A</kbd> / <kbd>D</kbd></span><span>Mouse attitude</span><span>Click canvas to look</span><span>Rise / descend</span><span><kbd>Space</kbd> / <kbd>C</kbd></span><span>Roll</span><span><kbd>Q</kbd> / <kbd>Z</kbd></span><span>Boost / brake</span><span><kbd>Shift</kbd> / <kbd>Ctrl</kbd></span><span>Precision / pulse</span><span><kbd>X</kbd> / <kbd>R</kbd></span><span>Dock / EVA / repair</span><span><kbd>E</kbd></span><span>Pause</span><span><kbd>Esc</kbd></span></div><p class="help-touch" data-i18n="help.touch">To start: tap LAUNCH MISSION on Relay Seven. LEFT STICK: move forward, back, and sideways. RIGHT STICK: turn. RISE / FALL and ROLL L / R: hold to move that way. BOOST speeds up, BRAKE slows you and steadies a roll. PREC makes every move smaller for docking. PULSE turns a short tap into a small nudge. Tap the action prompt to dock, start the spacewalk or repair. Tap pause to hold.</p><p class="help-pad" data-i18n="help.gamepad"></p><p class="help-note">Bring relative speed below 7 m/s and point the nose at the docking collar before docking. On EVA, keep inside your tether and reach the beacon before oxygen runs low.</p></div></aside>
   <aside class="settings-overlay" aria-hidden="true"><div class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-heading"><button class="settings-close" data-action="settings-close" data-settings-nav data-i18n-label="settings.close">×</button><p class="eyebrow" data-i18n="settings.display">DISPLAY &amp; CONTROLS</p><h2 id="settings-heading" data-i18n="settings.title">Settings</h2>
     <label class="setting-row"><span data-i18n="settings.music">Music volume</span><input data-setting="musicVolume" data-settings-nav type="range" min="0" max="1" step="0.05"><output data-for="musicVolume"></output></label>
     <label class="setting-row"><span data-i18n="settings.sfx">Effects volume</span><input data-setting="sfxVolume" data-settings-nav type="range" min="0" max="1" step="0.05"><output data-for="sfxVolume"></output></label>
     <label class="setting-row"><span data-i18n="settings.sensitivity">Look sensitivity</span><input data-setting="sensitivity" data-settings-nav type="range" min="0.2" max="3" step="0.1"><output data-for="sensitivity"></output></label>
+    <label class="setting-row"><span data-i18n="settings.deadzone">Stick dead zone</span><input data-setting="deadzone" data-settings-nav type="range" min="0.05" max="0.35" step="0.01"><output data-for="deadzone"></output></label>
     <label class="setting-row"><span data-i18n="settings.quality">Graphics quality</span><select data-setting="quality" data-settings-nav><option value="low" data-i18n="settings.quality.low">Low</option><option value="medium" data-i18n="settings.quality.medium">Medium</option><option value="high" data-i18n="settings.quality.high">High</option></select></label>
     <label class="setting-row"><span data-i18n="settings.mute">Mute audio</span><input type="checkbox" data-setting="muted" data-settings-nav></label>
     <label class="setting-row"><span data-i18n="settings.invertY">Invert vertical look</span><input type="checkbox" data-setting="invertY" data-settings-nav></label>
@@ -435,9 +436,24 @@ export class OrbitalUi {
     <div class="control-hint"><span class="flight-stage">APPROACH</span><i></i><span>W/S THRUST</span><i></i><span>MOUSE STEER</span><i></i><span>CTRL BRAKE</span></div>
     <div class="eva-controls">WASD MOVE <i>·</i> SPACE / C RISE / FALL <i>·</i> E SERVICE <i>·</i> ESC PAUSE</div>
     <div class="touch-controls" data-i18n-label="aria.touchControls">
-      <div class="touch-stick"><i></i></div>
-      <div class="touch-buttons"><button class="touch-btn touch-rise" data-touch="jump" data-i18n="touch.rise">RISE</button><button class="touch-btn touch-fall" data-touch="descend" data-i18n="touch.fall">FALL</button><button class="touch-btn touch-boost" data-touch="sprint" data-i18n="touch.boost">BOOST</button><button class="touch-btn touch-brake" data-touch="brake" data-i18n="touch.brake">BRAKE</button></div>
-      <div class="touch-hint" data-i18n="flight.touchControls">LEFT STICK THRUST / RCS · DRAG TO STEER</div>
+      <div class="touch-mode" data-mode="fly" aria-live="polite">FLY</div>
+      <div class="touch-stick touch-stick-move" data-stick="move"><i></i><span data-i18n="touch.move">MOVE</span></div>
+      <div class="touch-stick touch-stick-look" data-stick="look"><i></i><span data-i18n="touch.steer">STEER</span></div>
+      <div class="touch-cluster touch-cluster-left">
+        <button class="touch-btn touch-roll-left" data-touch="rollLeft" data-i18n="touch.rollLeft">ROLL L</button>
+        <button class="touch-btn touch-roll-right" data-touch="rollRight" data-i18n="touch.rollRight">ROLL R</button>
+      </div>
+      <div class="touch-cluster touch-cluster-right">
+        <button class="touch-btn touch-rise" data-touch="jump" data-i18n="touch.rise">RISE</button>
+        <button class="touch-btn touch-fall" data-touch="descend" data-i18n="touch.fall">FALL</button>
+      </div>
+      <div class="touch-cluster touch-cluster-modes">
+        <button class="touch-btn touch-precision" data-touch="precision" data-i18n="touch.precision">PREC</button>
+        <button class="touch-btn touch-pulse" data-touch="pulse" data-i18n="touch.pulse">PULSE</button>
+        <button class="touch-btn touch-boost" data-touch="sprint" data-i18n="touch.boost">BOOST</button>
+        <button class="touch-btn touch-brake" data-touch="brake" data-i18n="touch.brake">BRAKE</button>
+      </div>
+      <div class="touch-hint" data-i18n="flight.touchControls">LEFT STICK MOVES YOU · RIGHT STICK TURNS YOU</div>
     </div>
     <div class="flight-edge flight-edge-left"></div><div class="flight-edge flight-edge-right"></div>
   </div>

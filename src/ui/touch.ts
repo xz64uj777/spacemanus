@@ -1,10 +1,10 @@
+import { shapeStick, STICK_DEAD_ZONE } from '../engine/control'
 import type { Action, Input } from '../engine/input'
 
-/** Inside this radius the stick reports no thrust, so a resting thumb cannot push the ship around. */
-export const STICK_DEAD_ZONE = 0.14
+export { shapeStick, STICK_DEAD_ZONE }
 
-/** Thrust buttons driven by a tap rather than a hold: one tap engages, lifting the thumb ends it. */
-export const LATCH_ACTIONS: readonly Action[] = ['jump', 'descend', 'sprint', 'brake']
+/** Mode toggles: one tap engages, the next tap releases. Thrust buttons stay as holds. */
+export const LATCH_ACTIONS: readonly Action[] = ['precision', 'pulse']
 
 /** Each group is one axis; engaging a member releases the other so the ship never fights itself. */
 const LATCH_GROUPS: Partial<Record<Action, readonly Action[]>> = {
@@ -12,6 +12,8 @@ const LATCH_GROUPS: Partial<Record<Action, readonly Action[]>> = {
   descend: ['jump', 'descend'],
   sprint: ['sprint', 'brake'],
   brake: ['sprint', 'brake'],
+  precision: ['precision'],
+  pulse: ['pulse'],
 }
 
 /** Hold the pointer on `btn`, ignoring browsers that refuse capture, so the tap never gets stuck on. */
@@ -23,6 +25,14 @@ function capture(btn: HTMLElement, pointerId: number): void {
   }
 }
 
+function haptic(ms = 12): void {
+  try {
+    navigator.vibrate?.(ms)
+  } catch {
+    // Vibration is optional; some browsers throw when the user has not tapped yet.
+  }
+}
+
 export function isLatching(action: Action): boolean {
   return LATCH_ACTIONS.includes(action)
 }
@@ -30,7 +40,7 @@ export function isLatching(action: Action): boolean {
 /** One latch that changed state: the button and whether it is now engaged. */
 export type LatchChange = [action: Action, on: boolean]
 
-/** Latch state behind the touch thrust buttons, kept free of the DOM so it tests on its own. */
+/** Latch state behind the touch mode buttons, kept free of the DOM so it tests on its own. */
 export class TouchLatches {
   private readonly engaged = new Set<Action>()
 
@@ -44,7 +54,7 @@ export class TouchLatches {
     const changes: LatchChange[] = [[action, on]]
     if (on) {
       for (const other of LATCH_GROUPS[action] ?? []) {
-        if (this.engaged.delete(other)) changes.push([other, false])
+        if (other !== action && this.engaged.delete(other)) changes.push([other, false])
       }
       this.engaged.add(action)
     }
@@ -64,40 +74,44 @@ export class TouchLatches {
   }
 }
 
-/**
- * Turn a raw stick offset into move intent. `x` is strafe, `y` is forward, and 1 is the ring edge.
- * The dead zone absorbs thumb jitter, and a pull that is mostly on one axis zeroes the other, so
- * pulling straight back is pure retro-thrust instead of reverse plus an accidental strafe.
- */
-export function shapeStick(x: number, y: number): { x: number; y: number } {
-  if (Math.hypot(x, y) < STICK_DEAD_ZONE) return { x: 0, y: 0 }
-  if (Math.abs(y) > 0.5 && Math.abs(y) > Math.abs(x) * 2) return { x: 0, y }
-  if (Math.abs(x) > 0.5 && Math.abs(x) > Math.abs(y) * 2) return { x, y: 0 }
-  return { x, y }
+type StickKind = 'move' | 'look'
+
+type Stick = {
+  kind: StickKind
+  root: HTMLElement
+  knob: HTMLElement
+  id: number | null
+  origin: { x: number; y: number }
+}
+
+const MODE_LABEL = {
+  fly: 'FLY',
+  precision: 'PRECISION',
+  pulse: 'PULSE',
+  both: 'PRECISION · PULSE',
 }
 
 /**
- * On-screen touch controls: a floating stick on the left half, drag-to-look on the right half,
- * and tap-only RISE / FALL / BOOST / BRAKE buttons. Enabled automatically on the first touch.
+ * On-screen touch controls: dual virtual sticks (left translation, right attitude), rise/fall,
+ * roll, boost/brake, and precision/pulse toggles. Enabled automatically on the first touch.
  */
 export class TouchControls {
-  private stickId: number | null = null
-  private lookId: number | null = null
-  private origin = { x: 0, y: 0 }
-  private last = { x: 0, y: 0 }
+  private readonly sticks: Record<StickKind, Stick>
   private readonly latches = new TouchLatches()
   private readonly latched = new Map<Action, HTMLElement>()
-  /** Fingertips held down on a thrust button, so a release outside the button can still end it. */
-  private readonly pressed = new Set<number>()
-  private readonly stick: HTMLElement
-  private readonly knob: HTMLElement
+  /** Fingertips held down on a hold button, so a release outside the button can still end it. */
+  private readonly pressed = new Map<number, Action>()
+  private readonly modeReadout: HTMLElement | null
+  private readonly hint: HTMLElement | null
 
   constructor(root: HTMLElement, private readonly input: Input, private readonly active: () => boolean) {
     const layer = root.querySelector<HTMLElement>('.touch-controls')!
-    this.stick = layer.querySelector('.touch-stick')!
-    this.knob = this.stick.querySelector('i')!
-    // Re-measured on every drag so the smaller landscape stick keeps the same throw.
-    let radius = 56
+    this.modeReadout = layer.querySelector('.touch-mode')
+    this.hint = layer.querySelector('.touch-hint')
+    this.sticks = {
+      move: this.makeStick(layer, 'move'),
+      look: this.makeStick(layer, 'look'),
+    }
 
     const enable = () => document.body.classList.add('has-touch')
     if (matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0) enable()
@@ -107,56 +121,12 @@ export class TouchControls {
       if (e.pointerType === 'touch') this.input.method = 'touch'
     }, { capture: true })
 
-    const canvas = document.querySelector<HTMLCanvasElement>('#game')!
-    canvas.addEventListener('pointerdown', e => {
-      if (e.pointerType !== 'touch' || !this.active()) return
-      if (e.clientX < window.innerWidth * 0.45 && this.stickId === null) {
-        radius = Math.max(32, this.stick.getBoundingClientRect().width / 2 || 56)
-        this.stickId = e.pointerId
-        this.origin = { x: e.clientX, y: e.clientY }
-        this.stick.style.left = `${e.clientX - radius}px`
-        this.stick.style.top = `${e.clientY - radius}px`
-        this.stick.classList.add('is-active')
-      } else if (this.lookId === null) {
-        this.lookId = e.pointerId
-        this.last = { x: e.clientX, y: e.clientY }
-      }
-    })
-    window.addEventListener('pointermove', e => {
-      if (e.pointerId === this.stickId) {
-        let dx = e.clientX - this.origin.x
-        let dy = e.clientY - this.origin.y
-        const len = Math.hypot(dx, dy)
-        if (len > radius) {
-          dx = (dx / len) * radius
-          dy = (dy / len) * radius
-        }
-        this.knob.style.transform = `translate(${dx}px, ${dy}px)`
-        const shaped = shapeStick(dx / radius, -dy / radius)
-        this.input.setTouchMove(shaped.x, shaped.y)
-      } else if (e.pointerId === this.lookId) {
-        this.input.addTouchLook(e.clientX - this.last.x, e.clientY - this.last.y)
-        this.last = { x: e.clientX, y: e.clientY }
-      }
-    })
-    const end = (e: PointerEvent) => {
-      if (e.pointerId === this.stickId) {
-        this.stickId = null
-        this.knob.style.transform = ''
-        this.stick.classList.remove('is-active')
-        this.park() // Return the ring to its resting corner instead of leaving it where the thumb lifted.
-        this.input.setTouchMove(0, 0)
-      }
-      if (e.pointerId === this.lookId) this.lookId = null
+    for (const stick of Object.values(this.sticks)) {
+      stick.root.addEventListener('pointerdown', e => this.onStickDown(stick, e))
     }
-    window.addEventListener('pointerup', e => {
-      end(e)
-      if (this.pressed.delete(e.pointerId)) this.releaseAll()
-    })
-    window.addEventListener('pointercancel', e => {
-      end(e)
-      if (this.pressed.delete(e.pointerId)) this.releaseAll()
-    })
+    window.addEventListener('pointermove', e => this.onStickMove(e))
+    window.addEventListener('pointerup', e => this.onPointerEnd(e))
+    window.addEventListener('pointercancel', e => this.onPointerEnd(e))
 
     for (const btn of layer.querySelectorAll<HTMLElement>('[data-touch]')) {
       const action = btn.dataset.touch as Action
@@ -165,60 +135,141 @@ export class TouchControls {
         btn.setAttribute('aria-pressed', 'false')
         btn.addEventListener('pointerdown', e => {
           e.preventDefault()
-          // Capture the finger, so a thumb that slides off the round button still reports its lift here.
+          e.stopPropagation()
           capture(btn, e.pointerId)
-          this.pressed.add(e.pointerId)
-          this.toggleLatch(action)
+          this.toggleMode(action)
         })
-        // A tap is one press and release: lifting the thumb ends the thrust, exactly as it does.
-        const lift = (e: PointerEvent) => {
-          this.pressed.delete(e.pointerId)
-          this.releaseLatch(action)
-        }
-        btn.addEventListener('pointerup', lift)
-        btn.addEventListener('pointercancel', lift)
         continue
       }
-      // Non-latching buttons stay held for as long as the thumb is down.
+      // Hold buttons stay engaged only while the thumb is down.
       btn.addEventListener('pointerdown', e => {
         e.preventDefault()
+        e.stopPropagation()
         capture(btn, e.pointerId)
+        this.pressed.set(e.pointerId, action)
         btn.classList.add('is-down')
         this.input.setTouchButton(action, true)
+        haptic(8)
       })
-      const up = () => {
+      const up = (e: PointerEvent) => {
+        if (this.pressed.get(e.pointerId) !== action) return
+        this.pressed.delete(e.pointerId)
         btn.classList.remove('is-down')
         this.input.setTouchButton(action, false)
       }
       btn.addEventListener('pointerup', up)
       btn.addEventListener('pointercancel', up)
     }
+    this.sync()
   }
 
-  /** Tap-to-toggle a thrust button; the next tap releases it, and its opposite releases it too. */
-  private toggleLatch(action: Action): void {
-    for (const [changed, on] of this.latches.toggle(action)) this.setLatch(changed, on)
+  /** Refresh mode lights and the on-screen readout from the live input flags. */
+  sync(): void {
+    this.setLatchVisual('precision', this.input.precisionMode)
+    this.setLatchVisual('pulse', this.input.pulseMode)
+    this.ensureLatch('precision', this.input.precisionMode)
+    this.ensureLatch('pulse', this.input.pulseMode)
+    if (!this.modeReadout) return
+    const label = this.input.precisionMode && this.input.pulseMode
+      ? MODE_LABEL.both
+      : this.input.precisionMode
+        ? MODE_LABEL.precision
+        : this.input.pulseMode
+          ? MODE_LABEL.pulse
+          : MODE_LABEL.fly
+    this.modeReadout.textContent = label
+    this.modeReadout.dataset.mode = this.input.precisionMode || this.input.pulseMode ? 'on' : 'fly'
   }
 
-  private releaseLatch(action: Action): void {
-    for (const changed of this.latches.release(action)) this.setLatch(changed, false)
+  /** Release every held thrust button, e.g. when the flight pauses or a new mission starts. */
+  releaseAll(): void {
+    for (const action of this.pressed.values()) this.input.setTouchButton(action, false)
+    this.pressed.clear()
+    for (const btn of this.sticks.move.root.parentElement?.querySelectorAll('.touch-btn.is-down') ?? []) {
+      btn.classList.remove('is-down')
+    }
+    this.endStick(this.sticks.move)
+    this.endStick(this.sticks.look)
   }
 
-  private setLatch(action: Action, on: boolean): void {
+  private makeStick(layer: HTMLElement, kind: StickKind): Stick {
+    const root = layer.querySelector<HTMLElement>(`.touch-stick-${kind}`)!
+    return { kind, root, knob: root.querySelector('i')!, id: null, origin: { x: 0, y: 0 } }
+  }
+
+  private onStickDown(stick: Stick, e: PointerEvent): void {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    if (!this.active() || stick.id !== null) return
+    e.preventDefault()
+    e.stopPropagation()
+    capture(stick.root, e.pointerId)
+    stick.id = e.pointerId
+    const box = stick.root.getBoundingClientRect()
+    stick.origin = { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+    stick.root.classList.add('is-active')
+    this.hint?.classList.add('is-hidden')
+    haptic(8)
+    this.applyStick(stick, e.clientX, e.clientY)
+  }
+
+  private onStickMove(e: PointerEvent): void {
+    for (const stick of Object.values(this.sticks)) {
+      if (e.pointerId === stick.id) this.applyStick(stick, e.clientX, e.clientY)
+    }
+  }
+
+  private onPointerEnd(e: PointerEvent): void {
+    for (const stick of Object.values(this.sticks)) {
+      if (e.pointerId === stick.id) this.endStick(stick)
+    }
+    const action = this.pressed.get(e.pointerId)
+    if (action === undefined) return
+    this.pressed.delete(e.pointerId)
+    this.input.setTouchButton(action, false)
+    const btn = this.sticks.move.root.parentElement?.querySelector(`[data-touch="${action}"]`)
+    btn?.classList.remove('is-down')
+  }
+
+  private applyStick(stick: Stick, clientX: number, clientY: number): void {
+    const radius = Math.max(32, stick.root.getBoundingClientRect().width / 2 || 56)
+    let dx = clientX - stick.origin.x
+    let dy = clientY - stick.origin.y
+    const len = Math.hypot(dx, dy)
+    if (len > radius) {
+      dx = (dx / len) * radius
+      dy = (dy / len) * radius
+    }
+    stick.knob.style.transform = `translate(${dx}px, ${dy}px)`
+    const shaped = shapeStick(dx / radius, -dy / radius, this.input.deadzone)
+    if (stick.kind === 'move') this.input.setTouchMove(shaped.x, shaped.y)
+    else this.input.setTouchLook(shaped.x, shaped.y)
+  }
+
+  private endStick(stick: Stick): void {
+    if (stick.id === null) return
+    stick.id = null
+    stick.knob.style.transform = ''
+    stick.root.classList.remove('is-active')
+    if (stick.kind === 'move') this.input.setTouchMove(0, 0)
+    else this.input.setTouchLook(0, 0)
+  }
+
+  private toggleMode(action: Action): void {
+    if (action === 'precision') this.input.togglePrecision()
+    else if (action === 'pulse') this.input.togglePulse()
+    haptic(16)
+    this.sync()
+  }
+
+  private ensureLatch(action: Action, on: boolean): void {
+    if (this.latches.get(action) === on) return
+    if (on) this.latches.toggle(action)
+    else this.latches.release(action)
+  }
+
+  private setLatchVisual(action: Action, on: boolean): void {
     const button = this.latched.get(action)
     button?.classList.toggle('is-on', on)
     button?.setAttribute('aria-pressed', String(on))
-    this.input.setTouchButton(action, on)
-  }
-
-  /** Release every latched thrust button, e.g. when the flight pauses or a new mission starts. */
-  releaseAll(): void {
-    for (const action of this.latches.clear()) this.setLatch(action, false)
-  }
-
-  /** Drop the inline drag position so the stylesheet's resting place applies again. */
-  private park(): void {
-    this.stick.style.left = ''
-    this.stick.style.top = ''
   }
 }

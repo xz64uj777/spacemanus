@@ -2,9 +2,10 @@ import type { TargetBearing } from '../game/bearing'
 
 /**
  * Keep-out zone around the phone's touch controls, in CSS pixels from the viewport edge: the thumb
- * pad and thrust cluster sit along the bottom, the dock button just above the right-hand cluster.
+ * pads sit in the lower corners, the thrust and mode buttons stack above them, and the dock
+ * button sits just above the right-hand cluster.
  */
-export const TOUCH_INSETS = { side: 62, top: 104, bottom: 322 }
+export const TOUCH_INSETS = { side: 62, top: 104, bottom: 348 }
 
 export type ScreenInsets = { side: number; top: number; bottom: number }
 export type ViewportSize = { width: number; height: number }
