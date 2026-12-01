@@ -17,11 +17,11 @@ pnpm smoke     # After build: browser playthrough of both missions, settings and
 
 The first flight is **Relay Seven**, a 240 km close-orbit rendezvous. Thrust and RCS-in to the capture envelope, reduce relative speed below the docking limit, then use the tethered suit thrusters to reach the relay's sun-sensor panel before suit oxygen runs low. Repairing it records campaign progress and unlocks **South Pole Outpost**, a 384,400 km lunar rendezvous with a distinct surface habitat target. Campaign completion and preferences are stored locally in the browser; there is no server or account requirement.
 
-- **Keyboard:** `W` / `S` forward and reverse thrust; `A` / `D` RCS strafe; `Space` / `C` rise and fall; `Q` / `Z` roll; `Shift` boost; `Ctrl` retro-brake; `E` dock, start the EVA or service the panel; click the flight view for mouse attitude; `Esc` pause.
-- **Gamepad:** left stick and D-pad translate; right stick controls attitude; `A` rise; `B` fall / close a menu overlay; `Y` interact; `LT` brake; `LB` boost; `Start` pauses. The original standard dash and sprint bindings remain available in the shared input layer.
-- **Touch:** left-side floating stick for translation, right-side drag for attitude, and on-screen rise, fall, boost and brake controls. The context button can dock or perform the available EVA interaction.
+- **Keyboard:** `W` / `S` forward and reverse thrust; `A` / `D` RCS strafe; `Space` / `C` rise and fall; `Q` / `Z` roll; `Shift` boost; `Ctrl` retro-brake; `X` precision (smaller moves for docking); `R` pulse (each tap is a small nudge); `E` dock, start the EVA or service the panel; click the flight view for mouse attitude; `Esc` pause.
+- **Gamepad:** left stick and D-pad translate; right stick controls attitude; `A` rise; `B` fall / close a menu overlay; `Y` interact; `LT` brake; `LB` boost; `R3` precision; View/Back pulse; `Start` pauses. The original standard dash and sprint bindings remain available in the shared input layer.
+- **Touch:** two on-screen sticks — left moves you forward, back and sideways; right turns you (pitch and yaw). Hold RISE / FALL to go up or down, and ROLL L / R to roll. BOOST speeds you up; BRAKE slows you and steadies a roll. PREC makes every move smaller so docking is easier. PULSE turns a short tap into a small nudge, like a real thruster burst. The context button can dock or perform the available EVA interaction. The same layout is used on a spacewalk.
 
-Settings on mission control include music and effects levels, look sensitivity and inversion, graphics quality, audio mute and reduced camera motion. Flight Controls includes the keyboard and controller reference. The in-game interface is intentionally English-only; matching English/Chinese dictionaries are kept in sync for the starter's localization parity checks.
+Settings on mission control include music and effects levels, look sensitivity, stick dead zone, look inversion, graphics quality, audio mute and reduced camera motion. Flight Controls includes the keyboard and controller reference. The in-game interface is intentionally English-only; matching English/Chinese dictionaries are kept in sync for the starter's localization parity checks.
 
 ## Project layout
 
@@ -37,7 +37,8 @@ Settings on mission control include music and effects levels, look sensitivity a
 | `src/engine/renderer.ts` | WebGL renderer, quality presets and viewport handling |
 | `src/engine/audio.ts` | Web Audio buses, generated ambient score and synthesized effect cues |
 | `src/ui/orbital-ui.ts` | Mission control, saved settings, accessible dialogs, flight/EVA HUD and debrief |
-| `src/ui/touch.ts` | Touch stick, right-side look and hold-to-thrust buttons |
+| `src/engine/control.ts` | Dead zone, response curve, pulse bursts and the shared control-intent object |
+| `src/ui/touch.ts` | Dual virtual sticks, rise/fall/roll, precision and pulse toggles |
 | `src/styles/orbital.css` | Mission-control visual system, responsive instruments and touch HUD |
 | `src/i18n/en.json`, `src/i18n/zh-CN.json` | Paired dictionaries with tested key/placeholder parity |
 | `assets.lock.json` | Registered purpose groups and stable storage metadata (generated fields are preserved) |
