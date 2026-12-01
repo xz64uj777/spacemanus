@@ -133,3 +133,48 @@ describe('input lifecycle', () => {
     input.update(); expect(input.consume('jump')).toBe(false); expect(input.held('jump')).toBe(true)
   })
 })
+
+describe('precision, pulse and intent', () => {
+  it('toggles precision on X and pulse on R, then scales docking intent', () => {
+    key('keydown', 'KeyX'); input.update(); key('keyup', 'KeyX')
+    expect(input.precisionMode).toBe(true)
+    key('keydown', 'KeyW'); input.update()
+    const fine = input.intent()
+    expect(fine.precision).toBe(true)
+    expect(fine.translate.y).toBeCloseTo(0.32)
+    expect(fine.look.x).toBe(0)
+    key('keydown', 'KeyX'); input.update(); key('keyup', 'KeyX')
+    expect(input.precisionMode).toBe(false)
+    key('keydown', 'KeyR'); input.update()
+    expect(input.pulseMode).toBe(true)
+  })
+
+  it('fires one pulse of forward thrust, then waits for a release', () => {
+    input.togglePulse()
+    input.setTouchMove(0, 1)
+    input.update()
+    const first = input.intent(1 / 60)
+    expect(first.pulse).toBe(true)
+    expect(first.translate.y).toBeGreaterThan(0.5)
+    let last = first.translate.y
+    for (let i = 0; i < 20; i += 1) last = input.intent(1 / 60).translate.y
+    expect(last).toBe(0)
+    const stillHeld = input.intent(1 / 60)
+    expect(stillHeld.translate.y).toBe(0)
+    input.setTouchMove(0, 0)
+    input.update()
+    input.intent(1 / 60)
+    input.setTouchMove(0, 1)
+    input.update()
+    expect(input.intent(1 / 60).translate.y).toBeGreaterThan(0.5)
+  })
+
+  it('turns the right stick at a frame-rate independent rate', () => {
+    input.setTouchLook(1, 0)
+    input.sensitivity = 1
+    input.update(1 / 60)
+    const look = input.takeLook()
+    expect(look.x).toBeCloseTo(2.7 / 60)
+    expect(look.y).toBe(0)
+  })
+})

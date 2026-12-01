@@ -1,10 +1,23 @@
 /**
- * Unified input: keyboard + mouse (pointer lock), gamepad and touch all feed one action state.
- * Gameplay reads `move`, `look` and `pressed()/held()`; it never checks raw keys.
+ * Unified input: keyboard + mouse (pointer lock), gamepad and touch all feed one ControlIntent.
+ * Gameplay reads `intent()`; menus can still use `move`, `look` and `pressed()/held()`.
  *
  * Call `endFrame()` once per rendered frame after gameplay consumed edge-triggered presses.
  */
-export type Action = 'jump' | 'sprint' | 'dash' | 'pause' | 'confirm' | 'back' | 'interact' | 'brake' | 'descend' | 'rollLeft' | 'rollRight'
+import {
+  PRECISION_SCALE,
+  PULSE_ROTATE,
+  PULSE_TRANSLATE,
+  PulseGate,
+  STICK_DEAD_ZONE,
+  scaleIntent,
+  type ControlIntent,
+  type PulseCommand,
+} from './control'
+
+export type { ControlIntent } from './control'
+
+export type Action = 'jump' | 'sprint' | 'dash' | 'pause' | 'confirm' | 'back' | 'interact' | 'brake' | 'descend' | 'rollLeft' | 'rollRight' | 'precision' | 'pulse'
 export type InputMethod = 'keyboard' | 'gamepad' | 'touch'
 
 const KEY_BINDINGS: Record<Action, string[]> = {
@@ -17,13 +30,21 @@ const KEY_BINDINGS: Record<Action, string[]> = {
   descend: ['KeyC'],
   rollLeft: ['KeyQ'],
   rollRight: ['KeyZ'],
+  precision: ['KeyX'],
+  pulse: ['KeyR'],
   // Menus handle Escape/Backspace themselves via DOM keydown; `back` is the gamepad B button.
   back: [],
   interact: ['KeyE'],
 }
 const MOVE_KEYS = { up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'] }
-// Standard gamepad mapping: A=0, B=1, X=2, Y=3, LB=4, RB=5, RT=7, Start=9, L3=10.
-const PAD_BINDINGS: Record<Action, number[]> = { jump: [0], sprint: [4, 10], dash: [2, 5, 7], pause: [9], confirm: [0], back: [1], interact: [3], brake: [6], descend: [1], rollLeft: [], rollRight: [] }
+// Standard gamepad mapping: A=0, B=1, X=2, Y=3, LB=4, RB=5, LT=6, RT=7, Select=8, Start=9, L3=10, R3=11.
+const PAD_BINDINGS: Record<Action, number[]> = {
+  jump: [0], sprint: [4, 10], dash: [2, 5, 7], pause: [9], confirm: [0], back: [1], interact: [3],
+  brake: [6], descend: [1], rollLeft: [], rollRight: [], precision: [11], pulse: [8],
+}
+
+/** Right-stick turn rate, in look units per second at full deflection, matching the existing pad. */
+const STICK_LOOK_RATE = 2.7
 
 export class Input {
   /** Movement intent in [-1, 1]: x = strafe right, y = forward. */
@@ -34,16 +55,26 @@ export class Input {
   /** Multiplies look deltas; settings screen writes it. */
   sensitivity = 1
   invertY = false
+  /** Virtual-stick dead zone; settings screen writes it. */
+  deadzone = STICK_DEAD_ZONE
+  /** Docking mode: cuts thrust and rotation until toggled off. */
+  precisionMode = false
+  /** RCS mode: a short tap gives one fixed burst instead of continuous thrust. */
+  pulseMode = false
 
   private keys = new Set<string>()
   private held_ = new Set<Action>()
   private pressed_ = new Set<Action>()
   private touchMove = { x: 0, y: 0 }
+  private touchLook = { x: 0, y: 0 }
   private touchButtons = new Set<Action>()
   private padPrev: boolean[] = []
   private padIndex = -1
   private padId = ''
   private listeners: Array<() => void> = []
+  private readonly pulses = new PulseGate()
+  /** Right-stick rate from touch or gamepad, in [-1, 1], used by pulse mode. */
+  private lookStick = { x: 0, y: 0 }
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const on = <K extends keyof WindowEventMap>(target: Window | HTMLElement, type: K, fn: (e: WindowEventMap[K]) => void, opts?: AddEventListenerOptions) => {
@@ -95,6 +126,14 @@ export class Input {
     this.touchMove.y = y
   }
 
+  /** Rate-based attitude from the right virtual stick, in [-1, 1]. */
+  setTouchLook(x: number, y: number): void {
+    this.method = 'touch'
+    this.touchLook.x = x
+    this.touchLook.y = y
+  }
+
+  /** Pixel-delta look, kept for tests and any remaining drag callers. */
   addTouchLook(dx: number, dy: number): void {
     this.method = 'touch'
     this.look.x += dx * 0.006
@@ -106,6 +145,17 @@ export class Input {
     if (down && !this.touchButtons.has(action)) this.pressed_.add(action)
     if (down) this.touchButtons.add(action)
     else this.touchButtons.delete(action)
+  }
+
+  togglePrecision(): boolean {
+    this.precisionMode = !this.precisionMode
+    return this.precisionMode
+  }
+
+  togglePulse(): boolean {
+    this.pulseMode = !this.pulseMode
+    if (this.pulseMode) this.pulses.reset()
+    return this.pulseMode
   }
 
   private resetPad(): void {
@@ -128,6 +178,12 @@ export class Input {
       x = this.touchMove.x
       y = this.touchMove.y
     }
+    this.lookStick.x = this.touchLook.x
+    this.lookStick.y = this.touchLook.y
+    if (this.touchLook.x !== 0 || this.touchLook.y !== 0) {
+      this.look.x += this.touchLook.x * STICK_LOOK_RATE * frameSeconds
+      this.look.y += this.touchLook.y * STICK_LOOK_RATE * frameSeconds
+    }
     const pad = navigator.getGamepads?.().find(p => p && p.connected)
     if (pad) {
       if (pad.index !== this.padIndex || pad.id !== this.padId) this.padPrev = []
@@ -147,8 +203,12 @@ export class Input {
         y = dy || -ly
       }
       // Preserve the 60 Hz turn rate at every render frequency.
-      this.look.x += rx * 2.7 * frameSeconds
-      this.look.y += ry * 2.7 * frameSeconds
+      this.look.x += rx * STICK_LOOK_RATE * frameSeconds
+      this.look.y += ry * STICK_LOOK_RATE * frameSeconds
+      if (rx !== 0 || ry !== 0) {
+        this.lookStick.x = rx
+        this.lookStick.y = ry
+      }
       for (const [action, buttons] of Object.entries(PAD_BINDINGS) as [Action, number[]][]) {
         if (buttons.some(i => pad.buttons[i]?.pressed)) this.held_.add(action)
         // Alternate bindings are independent physical presses, even when another is held.
@@ -159,6 +219,8 @@ export class Input {
     const len = Math.hypot(x, y)
     this.move.x = len > 1 ? x / len : x
     this.move.y = len > 1 ? y / len : y
+    if (this.pressed_.delete('precision')) this.togglePrecision()
+    if (this.pressed_.delete('pulse')) this.togglePulse()
   }
 
   held(action: Action): boolean {
@@ -184,6 +246,51 @@ export class Input {
     this.look.x = 0
     this.look.y = 0
     return out
+  }
+
+  /**
+   * Build the control intent for one simulation step. Look deltas are consumed here, so call this
+   * once per step from the game loop and nowhere else.
+   */
+  intent(dt = 1 / 60): ControlIntent {
+    const look = this.takeLook()
+    const tz = Number(this.held('jump')) - Number(this.held('descend'))
+    const roll = Number(this.held('rollRight')) - Number(this.held('rollLeft'))
+    let translate = { x: this.move.x, y: this.move.y, z: tz }
+    let lookOut = look
+    let rollOut = roll
+    if (this.pulseMode) {
+      const command: PulseCommand = {
+        x: this.move.x !== 0 ? Math.sign(this.move.x) * PULSE_TRANSLATE : 0,
+        y: this.move.y !== 0 ? Math.sign(this.move.y) * PULSE_TRANSLATE : 0,
+        z: tz !== 0 ? Math.sign(tz) * PULSE_TRANSLATE : 0,
+        yaw: this.lookStick.x !== 0 ? Math.sign(this.lookStick.x) * PULSE_ROTATE : 0,
+        pitch: this.lookStick.y !== 0 ? Math.sign(this.lookStick.y) * PULSE_ROTATE : 0,
+        roll: roll !== 0 ? Math.sign(roll) * PULSE_ROTATE : 0,
+      }
+      const burst = this.pulses.sample(command, dt)
+      translate = { x: burst.x, y: burst.y, z: burst.z }
+      // Replace continuous stick look with a short rate burst; keep mouse deltas (no stick).
+      const stickActive = this.lookStick.x !== 0 || this.lookStick.y !== 0
+      if (stickActive) {
+        const invert = this.invertY ? -1 : 1
+        lookOut = {
+          x: burst.yaw * STICK_LOOK_RATE * dt * this.sensitivity,
+          y: burst.pitch * STICK_LOOK_RATE * dt * this.sensitivity * invert,
+        }
+      }
+      rollOut = burst.roll
+    }
+    const raw: ControlIntent = {
+      translate,
+      look: lookOut,
+      roll: rollOut,
+      boost: this.held('sprint'),
+      brake: this.held('brake'),
+      precision: this.precisionMode,
+      pulse: this.pulseMode,
+    }
+    return this.precisionMode ? scaleIntent(raw, PRECISION_SCALE) : raw
   }
 
   endFrame(): void {
